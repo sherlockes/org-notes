@@ -807,7 +807,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.TOP or Gravity.START
                 setBackgroundColor(BG)
-                setPadding(dp(16), dp(12), dp(16), dp(20))
+                setPadding(0, 0, 0, dp(20))
                 layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
             }
             readerScroll.addView(readerContainer)
@@ -839,7 +839,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.TOP or Gravity.START
                 setBackgroundColor(BG)
-                setPadding(dp(16), dp(12), dp(16), dp(20))
+                setPadding(0, 0, 0, dp(20))
                 layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
             }
             readerScroll.addView(readerContainer)
@@ -1238,7 +1238,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
-            setPadding(dp(16), dp(12), dp(16), dp(20))
+            setPadding(0, 0, 0, dp(20))
             layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
         }
         readerScroll.addView(readerContainer)
@@ -1408,6 +1408,7 @@ class MainActivity : Activity() {
 
     private fun renderReaderPlaceholder(container: LinearLayout) {
         container.removeAllViews()
+        container.setPadding(dp(16), 0, dp(16), dp(20))
         container.addView(TextView(this).apply {
             text = "🧠"
             textSize = 44f
@@ -2114,12 +2115,17 @@ class MainActivity : Activity() {
      */
     private fun renderReaderInto(container: LinearLayout, path: String) {
         container.removeAllViews()
+        // Sin padding lateral: la barra de nota va de borde a borde.
+        container.setPadding(0, 0, 0, dp(20))
         val note = runCatching { db.noteByPath(path) }.getOrElse { e ->
             CrashLog.record(this, "leer nota $path", e)
             null
         }
         if (note == null) {
-            container.addView(alertText("No se pudo leer la nota de la caché: $path", "error"))
+            container.addView(alertText("No se pudo leer la nota de la caché: $path", "error"),
+                LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                    leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(12)
+                })
             return
         }
         val isHome = homeNotePath() == path
@@ -2128,25 +2134,16 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
-            background = GradientDrawable().apply {
-                setColor(SURFACE)
-                setStroke(dp(1), BORDER)
-            }
+            setBackgroundColor(SURFACE)
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
-                leftMargin = -dp(16)
-                rightMargin = -dp(16)
-                topMargin = -dp(12)
                 bottomMargin = dp(10)
             }
         }
         val mainRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setPadding(dp(12), dp(5), dp(8), dp(5))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        }
-        if (screen == "reader" || !isTwoColumn()) {
-            mainRow.addView(iconButton("←", "Volver") { goBack() })
         }
         mainRow.addView(TextView(this).apply {
             text = "📝 ${note.title}" + if (isHome) "  🏠" else ""
@@ -2172,14 +2169,19 @@ class MainActivity : Activity() {
         mainRow.addView(Button(this).apply {
             text = "✏️"
             contentDescription = "Editar nota"
-            textSize = 15f
-            minWidth = dp(34)
-            minHeight = dp(32)
+            textSize = 14f
+            isAllCaps = false
+            includeFontPadding = false
+            minWidth = 0
+            minHeight = 0
+            minimumWidth = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(ACCENT)
             }
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(32)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(34)).apply {
                 leftMargin = dp(6)
             }
             setOnClickListener { openEditor(path) }
@@ -2196,16 +2198,20 @@ class MainActivity : Activity() {
             text = "ℹ️ ▾"
             contentDescription = "Detalles de la nota"
             setTextColor(TEXT)
-            textSize = 13f
+            textSize = 12f
+            isAllCaps = false
+            includeFontPadding = false
             minWidth = 0
-            minHeight = dp(32)
+            minHeight = 0
+            minimumWidth = 0
+            minimumHeight = 0
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(TERTIARY)
                 setStroke(dp(1), BORDER)
             }
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(34)).apply {
                 leftMargin = dp(6)
             }
         }
@@ -2278,9 +2284,18 @@ class MainActivity : Activity() {
         details.addView(actions, LinearLayout.LayoutParams(MATCH, WRAP))
         bar.addView(details, LinearLayout.LayoutParams(MATCH, WRAP))
         container.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        // Contenido con el padding lateral que antes ponía el contenedor;
+        // la barra de arriba queda a ancho entero, de borde a borde.
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(16), 0, dp(16), 0)
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
+        container.addView(body, LinearLayout.LayoutParams(MATCH, WRAP))
 
         if (note.contentTruncated) {
-            container.addView(alertText(
+            body.addView(alertText(
                 "⚠️ Nota muy grande: se muestran los primeros " +
                     "${NotesDb.MAX_CONTENT_CHARS / 1000} 000 caracteres y no se " +
                     "puede editar desde la app para no perder el resto.",
@@ -2296,7 +2311,7 @@ class MainActivity : Activity() {
             CrashLog.record(this, "renderizar nota $path (memoria)", e)
             listOf(OrgSegment(OrgRenderer.plainFallback(note.content).take(20_000)))
         }
-        addOrgContentViews(container, note, segments)
+        addOrgContentViews(body, note, segments)
         // --- .backlinks-container
         val backlinks = runCatching { db.backlinks(note) }.getOrElse { e ->
             CrashLog.record(this, "backlinks de $path", e)
@@ -2361,7 +2376,7 @@ class MainActivity : Activity() {
                 ))
             }
         }
-        container.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
+        body.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
     }
 
     private fun goBack() {
@@ -2698,7 +2713,15 @@ class MainActivity : Activity() {
                     }
                     val scroll = parent as? ScrollView ?: return@setOnClickListener
                     scroll.post {
-                        scroll.smoothScrollTo(0, maxOf(0, target.top - dp(8)))
+                        // Posición acumulada hasta el hijo del ScrollView
+                        // (el contenido vive en un contenedor con padding).
+                        var y = target.top
+                        var p = target.parent
+                        while (p != null && p !is ScrollView) {
+                            y += (p as View).top
+                            p = p.parent
+                        }
+                        scroll.smoothScrollTo(0, maxOf(0, y - dp(8)))
                     }
                 }
             })
@@ -2924,14 +2947,19 @@ class MainActivity : Activity() {
         mainRow.addView(Button(this).apply {
             text = "💾"
             contentDescription = "Guardar cambios en GitHub"
-            textSize = 15f
-            minWidth = dp(40)
-            minHeight = dp(38)
+            textSize = 14f
+            isAllCaps = false
+            includeFontPadding = false
+            minWidth = 0
+            minHeight = 0
+            minimumWidth = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(ACCENT)
             }
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(34)).apply {
                 leftMargin = dp(6)
             }
             setOnClickListener { saveEditor() }
@@ -2942,16 +2970,20 @@ class MainActivity : Activity() {
             text = "🛠️ ▾"
             contentDescription = "Herramientas de edición"
             setTextColor(TEXT)
-            textSize = 13f
+            textSize = 12f
+            isAllCaps = false
+            includeFontPadding = false
             minWidth = 0
-            minHeight = dp(32)
+            minHeight = 0
+            minimumWidth = 0
+            minimumHeight = 0
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(TERTIARY)
                 setStroke(dp(1), BORDER)
             }
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(34)).apply {
                 leftMargin = dp(6)
             }
         }
@@ -3997,7 +4029,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.4.4"
+        private const val APP_VERSION = "0.4.5"
         private const val HEADER_HEIGHT_DP = 64
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
