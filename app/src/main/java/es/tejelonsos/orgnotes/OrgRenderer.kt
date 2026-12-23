@@ -11,14 +11,19 @@ package es.tejelonsos.orgnotes
 enum class OrgStyle {
     PLAIN, HEADING1, HEADING2, HEADING3, HEADING4,
     BOLD, ITALIC, CODE_INLINE, UNDERLINE,
-    LINK_ROAM, LINK_WEB, BLOCK, QUOTE
+    LINK_ROAM, LINK_WEB, LINK_WEB_EXT, BLOCK, QUOTE, TAG, TOC
 }
+
+data class TocEntry(val title: String, val level: Int, val anchorIndex: Int)
 
 data class OrgSegment(
     val text: String,
     val style: OrgStyle = OrgStyle.PLAIN,
     val linkTarget: String? = null,
-    val headingLevel: Int = 0
+    val headingLevel: Int = 0,
+    val tags: List<String> = emptyList(),
+    val tocEntries: List<TocEntry> = emptyList(),
+    val anchorIndex: Int = -1
 )
 
 object OrgRenderer {
@@ -37,6 +42,59 @@ object OrgRenderer {
         """\[\[[^\]]+\](?:\[[^\]]*\])?\]|\*[^*\n]+\*|/[^/\n]+/|~[^~\n]+~|=[^=\n]+=|_[^_\n]+_"""
     )
     private val LINK_ONLY_REGEX = Regex("""\[\[([^\]]+)\](?:\[([^\]]*)\])?\]""")
+    // Etiquetas Org al final: «Título :tag1:tag2:» (como _strip_heading_tags).
+    private val TAGS_REGEX = Regex("""\s+:([A-Za-z0-9_@#:]+):\s*$""")
+    private val TOC_REGEX = Regex("""^#\+toc:(.*)$""", RegexOption.IGNORE_CASE)
+
+    /** Separa texto y etiquetas finales; sin etiquetas devuelve la lista vacía. */
+    fun splitTags(text: String): Pair<String, List<String>> {
+        val m = TAGS_REGEX.find(text) ?: return text to emptyList()
+        val tags = m.groupValues[1].split(':').filter { it.isNotBlank() }
+        if (tags.isEmpty()) return text to emptyList()
+        return text.substring(0, m.range.first).trimEnd() to tags
+    }
+
+    /** Nivel máximo del #+TOC (como _parse_toc_directive): 0 suprime. */
+    fun tocMaxLevel(trimmed: String): Int? {
+        val m = TOC_REGEX.find(trimmed) ?: return null
+        val rest = m.groupValues[1].trim()
+        if (rest.isEmpty()) return 6
+        val h = Regex("""^headlines(?:\s+(\d+))?(?:\s+.*)?$""", RegexOption.IGNORE_CASE)
+            .find(rest) ?: return 0
+        return h.groupValues[1].toIntOrNull() ?: 6
+    }
+
+    private fun plainTitle(text: String): String =
+        LINK_ONLY_REGEX.replace(splitTags(text).first) { m ->
+            m.groupValues[2].ifBlank { m.groupValues[1] }
+        }.replace(Regex("""[*~/=_]"""), "").trim()
+
+    /** Encabezados reales de la nota (fuera de cajones y bloques), en orden. */
+    fun headings(content: String): List<TocEntry> {
+        val out = mutableListOf<TocEntry>()
+        var inDrawer = false
+        var inBlock = false
+        for (raw in content.lines()) {
+            val trimmed = raw.trim()
+            when {
+                trimmed.equals(":PROPERTIES:", true) ||
+                    trimmed.equals(":LOGBOOK:", true) -> inDrawer = true
+                trimmed.equals(":END:", true) && inDrawer -> inDrawer = false
+                inDrawer -> Unit
+                BEGIN_BLOCK_REGEX.find(trimmed) != null -> inBlock = true
+                inBlock && END_BLOCK_REGEX.matches(trimmed) -> inBlock = false
+                inBlock -> Unit
+                else -> {
+                    val h = HEADING_REGEX.find(raw)
+                    if (h != null && !Regex("""^-+$""").matches(h.groupValues[2].trim())) {
+                        out.add(TocEntry(plainTitle(h.groupValues[2].trim()),
+                            h.groupValues[1].length, out.size))
+                    }
+                }
+            }
+        }
+        return out
+    }
 
     fun isOrgLinkTarget(target: String): Boolean {
         if (target.isBlank() || target.contains(' ')) return false
@@ -50,6 +108,8 @@ object OrgRenderer {
     fun render(content: String): List<OrgSegment> {
         val out = mutableListOf<OrgSegment>()
         val lines = content.lines()
+        val allHeadings = headings(content)
+        var headingIndex = 0
         var i = 0
         var inDrawer = false
         while (i < lines.size) {
@@ -82,6 +142,13 @@ object OrgRenderer {
                         )
                     }
                 }
+                tocMaxLevel(trimmed) != null -> {
+                    val maxLevel = tocMaxLevel(trimmed)!!
+                    val entries = allHeadings.filter { it.level <= maxLevel }
+                    if (maxLevel > 0 && entries.isNotEmpty()) {
+                        out.add(OrgSegment("", OrgStyle.TOC, tocEntries = entries))
+                    }
+                }
                 trimmed.startsWith("#+") -> Unit
                 trimmed.startsWith("|") -> {
                     val table = mutableListOf<String>()
@@ -109,11 +176,26 @@ object OrgRenderer {
                                 3 -> OrgStyle.HEADING3
                                 else -> OrgStyle.HEADING4
                             }
-                            val segs = inline(heading.groupValues[2].trim())
-                            // headingLevel convive con el estilo inline
-                            // (negrita, enlace…) dentro del encabezado.
-                            out.addAll(segs.map { it.copy(headingLevel = level) })
-                            out.add(OrgSegment("\n", style, headingLevel = level))
+                            val rawTitle = heading.groupValues[2].trim()
+                            if (Regex("""^-+$""").matches(rawTitle)) {
+                                // Separador «* ------» como en la PWA: se omite.
+                            } else {
+                                val (cleanTitle, tags) = splitTags(rawTitle)
+                                val segs = inline(cleanTitle)
+                                val anchor = headingIndex++
+                                out.addAll(segs.mapIndexed { idx, seg ->
+                                    seg.copy(
+                                        headingLevel = level,
+                                        tags = if (idx == 0) tags else emptyList(),
+                                        anchorIndex = if (idx == 0) anchor else -1
+                                    )
+                                })
+                                if (segs.isEmpty()) {
+                                    out.add(OrgSegment("", style, headingLevel = level,
+                                        tags = tags, anchorIndex = anchor))
+                                }
+                                out.add(OrgSegment("\n", style, headingLevel = level))
+                            }
                         }
                         listItem != null -> {
                             val indent = (listItem.groupValues[1].length / 2)
@@ -125,7 +207,11 @@ object OrgRenderer {
                                 else -> "• "
                             }
                             out.add(OrgSegment("  ".repeat(indent) + marker))
-                            out.addAll(inline(listItem.groupValues[3]))
+                            val (itemText, itemTags) = splitTags(listItem.groupValues[3])
+                            out.addAll(inline(itemText))
+                            for (tag in itemTags) {
+                                out.add(OrgSegment("  #$tag ", OrgStyle.TAG))
+                            }
                             out.add(OrgSegment("\n"))
                         }
                         trimmed.isEmpty() -> out.add(OrgSegment("\n"))
@@ -177,6 +263,12 @@ object OrgRenderer {
                                 target
                             )
                         )
+                        if (!roam && (target.startsWith("http://", true) ||
+                                target.startsWith("https://", true))
+                        ) {
+                            // .ext-icon de la PWA: ↗ pequeño tras el enlace web.
+                            out.add(OrgSegment(" ↗", OrgStyle.LINK_WEB_EXT, target))
+                        }
                     } else {
                         // Sintaxis de shell [[ -f x ]]: tal cual.
                         out.add(OrgSegment(token))
@@ -220,7 +312,7 @@ object OrgRenderer {
                         if (isOrgLinkTarget(target)) label.ifBlank { target }
                         else m.value
                     }
-                    sb.append(cleaned).append("\n")
+                    sb.append(splitTags(cleaned).first).append("\n")
                 }
             }
         }

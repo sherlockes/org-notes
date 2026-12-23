@@ -1,7 +1,7 @@
 {
-  "versionCode": 11,
-  "versionName": "0.4.3",
+  "versionCode": 12,
+  "versionName": "0.4.4",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "edda933ee52510166549cd9945e8e2cdd3eac5480f9d06e9b0f079c726999e86",
-  "notes": "Sin línea de estado: la versión va en pequeño bajo el título Notas. Editor a todo el ancho y alto, sin cuadro exterior alrededor del texto."
+  "sha256": "94d5b9e33056c8190fdd3a3fd87c6c4cc4fbc1d6c0e55612e964c07929cf74a7",
+  "notes": "Lector como la PWA: barra de nota fina, #+TOC como caja Tabla de contenidos con scroll a cada encabezado, etiquetas de encabezado como píldoras #tag y enlaces web con ↗."
 }

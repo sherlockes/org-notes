@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.4.3): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.4.4): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -49,10 +49,16 @@ exterior alrededor del texto.
   historial. En automático se activa desde ~600dp de ancho (el móvil en
   horizontal); en Ajustes → «Dos columnas» se puede forzar siempre
   (también en vertical) o nunca. El árbol siempre va 50/50.
-- Lector nativo de Org: encabezados, negrita/cursiva/código, listas y
-  checkboxes, bloques `#+BEGIN_SRC`/`QUOTE`, tablas, enlaces
-  `[[id:…]]`/`[[file:…]]` clicables entre notas, enlaces web al navegador
-  y sección de **backlinks**. El render vive en `OrgRenderer.kt` (código
+- Lector nativo de Org como la PWA: barra de nota fina bajo la navbar
+  («📝 título (ruta)», ✏️ azul e «ℹ️ ▾»), encabezados de nivel 1 en
+  azul con línea separadora, `#+TOC: headlines N` renderizado como caja
+  «📑 TABLA DE CONTENIDOS» (borde izquierdo acento, entradas indentadas
+  que hacen scroll a su encabezado), etiquetas de encabezado
+  (`* Título :tag:`) como píldoras `#tag` bajo el título —y en listas
+  como píldora en línea—, negrita/cursiva/código, listas y checkboxes,
+  bloques `#+BEGIN_SRC`/`QUOTE`, tablas, enlaces `[[id:…]]`/`[[file:…]]`
+  clicables entre notas, enlaces web azules subrayados con «↗» al
+  navegador y sección de **backlinks**. El render vive en `OrgRenderer.kt` (código
   puro, probado en JVM con notas tipo index/bash); cajones
   `:PROPERTIES:` y keywords `#+…` no se muestran. (Hasta la v0.4.1 un
   índice de grupo erróneo en la regex de listas hacía que toda nota con

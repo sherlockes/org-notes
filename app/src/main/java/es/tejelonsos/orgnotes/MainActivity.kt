@@ -2123,23 +2123,26 @@ class MainActivity : Activity() {
             return
         }
         val isHome = homeNotePath() == path
-        // --- .note-view-bar
+        // --- .note-view-bar de la PWA: fila fina pegada bajo la navbar,
+        // sin caja grande; sangra hasta los bordes del contenedor.
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
             background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
                 setColor(SURFACE)
                 setStroke(dp(1), BORDER)
             }
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
-                bottomMargin = dp(14)
+                leftMargin = -dp(16)
+                rightMargin = -dp(16)
+                topMargin = -dp(12)
+                bottomMargin = dp(10)
             }
         }
         val mainRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(10), dp(8))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         if (screen == "reader" || !isTwoColumn()) {
@@ -2152,7 +2155,9 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                rightMargin = dp(7)
+            }
         })
         mainRow.addView(TextView(this).apply {
             text = "(${note.path})"
@@ -2168,13 +2173,13 @@ class MainActivity : Activity() {
             text = "✏️"
             contentDescription = "Editar nota"
             textSize = 15f
-            minWidth = dp(40)
-            minHeight = dp(38)
+            minWidth = dp(34)
+            minHeight = dp(32)
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(ACCENT)
             }
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(32)).apply {
                 leftMargin = dp(6)
             }
             setOnClickListener { openEditor(path) }
@@ -2193,7 +2198,7 @@ class MainActivity : Activity() {
             setTextColor(TEXT)
             textSize = 13f
             minWidth = 0
-            minHeight = dp(38)
+            minHeight = dp(32)
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(TERTIARY)
@@ -2282,25 +2287,16 @@ class MainActivity : Activity() {
                 "error"
             ))
         }
-        val rendered: CharSequence = try {
-            renderOrg(note)
+        val segments = try {
+            OrgRenderer.render(note.content)
         } catch (e: Exception) {
             CrashLog.record(this, "renderizar nota $path", e)
-            OrgRenderer.plainFallback(note.content).take(50_000)
+            listOf(OrgSegment(OrgRenderer.plainFallback(note.content).take(50_000)))
         } catch (e: OutOfMemoryError) {
             CrashLog.record(this, "renderizar nota $path (memoria)", e)
-            OrgRenderer.plainFallback(note.content).take(20_000)
+            listOf(OrgSegment(OrgRenderer.plainFallback(note.content).take(20_000)))
         }
-        // .org-content: sin caja, texto #e2e8f0, interlineado 1.6.
-        container.addView(TextView(this).apply {
-            text = rendered
-            setTextColor(BODY)
-            textSize = 15f
-            setLineSpacing(0f, 1.55f)
-            movementMethod = LinkMovementMethod.getInstance()
-            highlightColor = Color.TRANSPARENT
-            setPadding(dp(2), dp(2), dp(2), dp(10))
-        })
+        addOrgContentViews(container, note, segments)
         // --- .backlinks-container
         val backlinks = runCatching { db.backlinks(note) }.getOrElse { e ->
             CrashLog.record(this, "backlinks de $path", e)
@@ -2450,10 +2446,10 @@ class MainActivity : Activity() {
      * de una regex de lista de 3 grupos: toda nota con lista caía al
      * fallback en crudo.
      */
-    private fun renderOrg(note: Note): CharSequence {
+    private fun renderOrg(note: Note, segments: List<OrgSegment>): CharSequence {
         spanBudget = MAX_SPANS
         val out = SpannableStringBuilder()
-        for (segment in OrgRenderer.render(note.content)) {
+        for (segment in segments) {
             val start = out.length
             out.append(segment.text)
             val end = out.length
@@ -2511,7 +2507,18 @@ class MainActivity : Activity() {
                         start, end
                     )
                 }
-                OrgStyle.LINK_ROAM, OrgStyle.LINK_WEB -> {
+                OrgStyle.TAG -> {
+                    // .tag-pill en línea (etiquetas de lista, p. ej. :code:).
+                    safeSpan(out, ForegroundColorSpan(ACCENT), start, end)
+                    safeSpan(
+                        out,
+                        BackgroundColorSpan(Color.argb(31, 56, 189, 248)),
+                        start, end
+                    )
+                    safeSpan(out, RelativeSizeSpan(0.85f), start, end)
+                }
+                OrgStyle.TOC -> Unit
+                OrgStyle.LINK_ROAM, OrgStyle.LINK_WEB, OrgStyle.LINK_WEB_EXT -> {
                     val target = segment.linkTarget ?: continue
                     val span = object : ClickableSpan() {
                         override fun onClick(widget: View) {
@@ -2539,13 +2546,191 @@ class MainActivity : Activity() {
                         )
                     } else {
                         safeSpan(out, ForegroundColorSpan(ACCENT), start, end)
-                        safeSpan(out, UnderlineSpan(), start, end)
+                        if (segment.style == OrgStyle.LINK_WEB_EXT) {
+                            // .ext-icon: ↗ pequeño y tenue, sin subrayar.
+                            safeSpan(out, RelativeSizeSpan(0.75f), start, end)
+                        } else {
+                            safeSpan(out, UnderlineSpan(), start, end)
+                        }
                     }
                 }
             }
         }
         return out
     }
+
+    /**
+     * .org-content por bloques: caja TOC, encabezados (con separador en
+     * nivel 1 y píldoras de etiquetas debajo) y texto corrido. Las anclas
+     * del TOC hacen scroll hasta su encabezado.
+     */
+    private fun addOrgContentViews(
+        container: LinearLayout, note: Note, segments: List<OrgSegment>
+    ) {
+        val anchors = mutableMapOf<Int, View>()
+        var firstBlock = true
+        var i = 0
+        fun textView(segs: List<OrgSegment>): TextView = TextView(this).apply {
+            text = renderOrg(note, segs)
+            setTextColor(BODY)
+            textSize = 15f
+            setLineSpacing(0f, 1.55f)
+            movementMethod = LinkMovementMethod.getInstance()
+            highlightColor = Color.TRANSPARENT
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
+        while (i < segments.size) {
+            val seg = segments[i]
+            when {
+                seg.style == OrgStyle.TOC -> {
+                    container.addView(tocBox(seg.tocEntries, container, anchors))
+                    firstBlock = false
+                    i++
+                }
+                seg.headingLevel > 0 -> {
+                    val group = mutableListOf<OrgSegment>()
+                    while (i < segments.size && segments[i].headingLevel > 0) {
+                        group.add(segments[i])
+                        i++
+                    }
+                    val level = seg.headingLevel
+                    val headingView = textView(
+                        group.map { it.copy(text = it.text.trimEnd('\n')) }
+                            .filter { it.text.isNotEmpty() }
+                    )
+                    headingView.layoutParams =
+                        LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                            topMargin = if (firstBlock) dp(2) else dp(20)
+                            bottomMargin = dp(4)
+                        }
+                    if (seg.anchorIndex >= 0) anchors[seg.anchorIndex] = headingView
+                    container.addView(headingView)
+                    if (seg.tags.isNotEmpty()) {
+                        container.addView(tagPillsRow(seg.tags))
+                    }
+                    if (level == 1) {
+                        // .org-h1: línea separadora inferior fina.
+                        container.addView(View(this).apply {
+                            setBackgroundColor(BORDER)
+                            layoutParams = LinearLayout.LayoutParams(MATCH, dp(1)).apply {
+                                topMargin = dp(2)
+                                bottomMargin = dp(8)
+                            }
+                        })
+                    }
+                    firstBlock = false
+                }
+                else -> {
+                    val group = mutableListOf<OrgSegment>()
+                    while (i < segments.size &&
+                        segments[i].headingLevel == 0 &&
+                        segments[i].style != OrgStyle.TOC
+                    ) {
+                        group.add(segments[i])
+                        i++
+                    }
+                    // Recorta saltos de línea sobrantes entre bloques.
+                    val trimmedGroup = group.mapIndexed { idx, s ->
+                        var t = s.text
+                        if (idx == 0) t = t.trimStart('\n')
+                        if (idx == group.lastIndex) t = t.trimEnd('\n')
+                        s.copy(text = t)
+                    }.filter { it.text.isNotEmpty() }
+                    if (trimmedGroup.isNotEmpty()) {
+                        container.addView(textView(trimmedGroup))
+                        firstBlock = false
+                    }
+                }
+            }
+        }
+    }
+
+    /** .org-toc: caja superficie con borde izquierdo acento grueso. */
+    private fun tocBox(
+        entries: List<TocEntry>,
+        container: LinearLayout,
+        anchors: Map<Int, View>
+    ): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(SURFACE)
+                setStroke(dp(1), BORDER)
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(16)
+            }
+        }
+        box.addView(View(this).apply {
+            setBackgroundColor(ACCENT)
+            layoutParams = LinearLayout.LayoutParams(dp(3), MATCH)
+        })
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+        inner.addView(TextView(this).apply {
+            text = "📑 TABLA DE CONTENIDOS"
+            setTextColor(ACCENT)
+            textSize = 13f
+            letterSpacing = 0.04f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        })
+        val minLevel = entries.minOfOrNull { it.level } ?: 1
+        for (entry in entries) {
+            val depth = (entry.level - minLevel).coerceIn(0, 5)
+            inner.addView(TextView(this).apply {
+                text = entry.title
+                setTextColor(SOFT)
+                textSize = 14f
+                if (depth == 0) setTypeface(typeface, Typeface.BOLD)
+                setPadding(dp(16 * depth), dp(3), 0, dp(3))
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+                setOnClickListener {
+                    val target = anchors[entry.anchorIndex] ?: return@setOnClickListener
+                    var parent = container.parent
+                    while (parent != null && parent !is ScrollView) {
+                        parent = parent.parent
+                    }
+                    val scroll = parent as? ScrollView ?: return@setOnClickListener
+                    scroll.post {
+                        scroll.smoothScrollTo(0, maxOf(0, target.top - dp(8)))
+                    }
+                }
+            })
+        }
+        box.addView(inner)
+        return box
+    }
+
+    /** .tag-pill de la PWA bajo un encabezado: #etiqueta en píldora. */
+    private fun tagPillsRow(tags: List<String>): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(6)
+            }
+            for (tag in tags) {
+                addView(TextView(this@MainActivity).apply {
+                    text = "#$tag"
+                    setTextColor(ACCENT)
+                    textSize = 12f
+                    background = pillDrawable(
+                        Color.argb(31, 56, 189, 248),
+                        Color.argb(64, 56, 189, 248)
+                    )
+                    setPadding(dp(9), dp(2), dp(9), dp(2))
+                    layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                        rightMargin = dp(6)
+                    }
+                })
+            }
+        }
 
     private fun openLink(target: String, fromNote: Note) {
         when {
@@ -2759,7 +2944,7 @@ class MainActivity : Activity() {
             setTextColor(TEXT)
             textSize = 13f
             minWidth = 0
-            minHeight = dp(38)
+            minHeight = dp(32)
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(TERTIARY)
@@ -3812,7 +3997,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.4.3"
+        private const val APP_VERSION = "0.4.4"
         private const val HEADER_HEIGHT_DP = 64
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
