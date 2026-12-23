@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 1 (v0.1.0): lectura, sincronización y captura.**
+**Fase 1 (v0.1.1): lectura, sincronización y captura.**
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,
@@ -53,12 +53,81 @@ huella y estás dentro de tus notas.
    conexión. Comparte enlaces a Org Notes para capturarlos en
    `borrador.org`.
 
-### Token de GitHub recomendado
+### El token de GitHub, paso a paso (para novatos)
 
-Un token *fine-grained* limitado **solo a tu repositorio de notas**, con
-permiso **Contents: Read and write** y fecha de caducidad. Para crear el
-repo desde la app hace falta además permiso de administración; después
-puedes sustituirlo por el token limitado en Ajustes.
+Org Notes habla directamente con GitHub, sin servidor intermedio, y para
+ello necesita permiso para leer y escribir en tu repositorio de notas.
+Ese permiso se da con un **token**: piensa en él como una llave especial
+que solo abre una puerta concreta. **No es tu contraseña de GitHub** (esa
+no debes dársela a ninguna app): el token solo sirve para lo que tú
+autorices, puedes ponerle fecha de caducidad y puedes cancelarlo en
+cualquier momento sin afectar a tu cuenta.
+
+En la app, el token se guarda cifrado en tu teléfono y solo se descifra
+con tu huella o PIN. Nunca sale del dispositivo salvo para hablar con
+`api.github.com` por HTTPS.
+
+#### Generar el token
+
+1. Entra en [github.com](https://github.com) con tu cuenta.
+2. Pulsa tu **foto de perfil** (arriba a la derecha) y entra en
+   **Settings**.
+3. En el menú de la izquierda, baja hasta **Developer settings**.
+4. Entra en **Personal access tokens → Fine-grained tokens**.
+5. Pulsa **Generate new token**.
+
+   Atajo: este enlace te lleva directo al formulario, ya con la sesión
+   iniciada: <https://github.com/settings/personal-access-tokens/new>
+   (la app también tiene un botón que lo abre en el navegador).
+
+#### Qué poner en cada campo
+
+- **Token name:** un nombre para reconocerlo, por ejemplo `Org Notes`.
+- **Expiration:** la fecha de caducidad. Recomendado: **90 días** o
+  **1 año** si no quieres repetir el proceso a menudo. Cuando caduque,
+  la app dejará de sincronizar y solo tendrás que generar otro token y
+  pegarlo en Ajustes → «Cambiar repositorio o token».
+- **Repository access:** elige **Only select repositories** y selecciona
+  **solo tu repositorio de notas**. Así, aunque el token se filtrara,
+  no daría acceso a ningún otro repositorio tuyo.
+- **Permissions → Repository permissions:** busca **Contents** y ponlo en
+  **Read and write**. Es el único permiso que necesita la app: leer tus
+  notas para sincronizar y escribir cuando capturas un enlace a
+  `borrador.org`. Todo lo demás déjalo como está (sin acceso).
+- Pulsa **Generate token** y confirma.
+
+#### Copiarlo y pegarlo en la app
+
+GitHub te mostrará el token (una cadena larga que empieza por
+`github_pat_`) **una sola vez**. Cópialo en ese momento: si cierras la
+página sin copiarlo, no podrás volver a verlo y tendrás que generar
+otro. Después abre Org Notes, pégalo en el campo «Token de GitHub» de la
+pantalla de configuración y pulsa «Validar y guardar».
+
+#### Advertencias
+
+- **No compartas el token con nadie**: ni por chat, ni por correo, ni lo
+  subas a ningún repositorio. Quien lo tenga puede leer y modificar tu
+  repositorio de notas hasta que caduque o lo revoques.
+- Si crees que se ha filtrado, entra en la misma página de *Fine-grained
+  tokens*, pulsa **Revoke** sobre el token y genera uno nuevo.
+- No necesitas guardar una copia: si lo pierdes, generas otro en un
+  minuto y lo pegas en la app.
+
+#### Caso especial: crear el repositorio desde la app
+
+Si aún no tienes repositorio de notas y quieres que la app lo cree,
+el token necesita además poder crear repositorios: en **Repository
+access** elige **All repositories** (un token limitado a repos concretos
+no puede crear uno nuevo) y en **Repository permissions** añade
+**Administration: Read and write**, además de **Contents: Read and
+write**.
+
+Ese token es más poderoso de lo que la app necesita en el día a día, así
+que una vez creado el repositorio te recomendamos generar un segundo
+token limitado solo a ese repo (como se explica arriba) y sustituirlo en
+Ajustes → «Cambiar repositorio o token». Después puedes revocar el token
+de administración.
 
 ## Seguridad
 

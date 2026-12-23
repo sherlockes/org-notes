@@ -210,9 +210,13 @@ class MainActivity : Activity() {
         val tokenField = field("Token de GitHub", null, password = true)
         layout.addView(tokenField)
         layout.addView(bodyText(
-            "Recomendado: token fine-grained limitado a tu repo de notas con " +
-                "permiso Contents: Read and write."
+            "El token es una llave limitada para que la app acceda a tu repo; " +
+                "no es tu contraseña de GitHub. Recomendado: token fine-grained " +
+                "solo para tu repo de notas, con permiso Contents: Read and write."
         ))
+        layout.addView(secondaryButton("¿Cómo consigo el token?") {
+            showTokenHelp(createMode)
+        })
 
         val progress = ProgressBar(this).apply { visibility = View.GONE }
         layout.addView(progress)
@@ -281,6 +285,61 @@ class MainActivity : Activity() {
             setBackgroundColor(BG)
             addView(layout)
         })
+    }
+
+    private fun showTokenHelp(createMode: Boolean) {
+        val steps = StringBuilder()
+        steps.append(
+            "El token es una llave limitada: no es tu contraseña de GitHub y " +
+                "solo sirve para lo que autorices. Se genera así:\n\n" +
+                "1. En github.com, pulsa tu foto de perfil → Settings.\n" +
+                "2. Developer settings → Personal access tokens → " +
+                "Fine-grained tokens → Generate new token.\n" +
+                "3. Nombre: «Org Notes». Caducidad: 90 días o 1 año.\n"
+        )
+        if (createMode) {
+            steps.append(
+                "4. Repository access: All repositories (para poder crear " +
+                    "el repo nuevo).\n" +
+                    "5. Permissions → Repository permissions: Contents y " +
+                    "Administration, ambos en Read and write.\n"
+            )
+        } else {
+            steps.append(
+                "4. Repository access: Only select repositories → elige " +
+                    "solo tu repo de notas.\n" +
+                    "5. Permissions → Repository permissions → Contents: " +
+                    "Read and write. Nada más.\n"
+            )
+        }
+        steps.append(
+            "6. Generate token y cópialo: solo se muestra una vez.\n" +
+                "7. Pégalo aquí en el campo «Token de GitHub».\n\n" +
+                "No lo compartas con nadie. Si se filtra o caduca, puedes " +
+                "revocarlo y generar otro en la misma página de GitHub."
+        )
+        if (createMode) {
+            steps.append(
+                "\n\nCuando el repo esté creado, genera un segundo token " +
+                    "limitado solo a ese repo (Contents: Read and write) y " +
+                    "sustitúyelo en Ajustes."
+            )
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cómo conseguir el token")
+            .setMessage(steps.toString())
+            .setPositiveButton("Abrir GitHub") { _, _ ->
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/settings/personal-access-tokens/new")
+                        )
+                    )
+                }.onFailure { toast("No se pudo abrir el navegador.") }
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
     }
 
     private fun initRepo(api: GitHubApi, owner: String, repo: String, folder: String) {
