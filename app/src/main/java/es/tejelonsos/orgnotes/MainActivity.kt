@@ -101,7 +101,7 @@ class MainActivity : Activity() {
     private var editorBaseSha: String = ""
     private var editorTitle: String = ""
     private var editorSaving = false
-    private var editorStatus: TextView? = null
+    private var editorStatus: View? = null
     private var biometricSignal: CancellationSignal? = null
     private var biometricExecutor: java.util.concurrent.ExecutorService? = null
 
@@ -2107,12 +2107,123 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Lector como note_view.html de la PWA: barra .note-view-bar (📝 título
-     * (ruta), ✏️ editar en acento, ℹ️▾ detalles), cajón de detalles
+     * Lector como note_view.html de la PWA: barra de nota compartida con el editor (icono flat, título
+     * (ruta), lápiz editar en acento, info▾ detalles), cajón de detalles
      * #111a28 (fecha, ID, etiquetas, eliminar, nota de inicio), contenido
      * .org-content sin caja exterior y panel de backlinks .backlinks-container.
      * Nunca debe cerrar la app.
      */
+
+    /** Barra de nota compartida por lector y editor: idéntica en ambas
+     *  vistas (ancho entero, misma altura, fondo, borde inferior y
+     *  botones en las mismas posiciones) para que al cambiar de vista
+     *  no salte. Iconos flat monocromos; el hueco del indicador de
+     *  cambios existe en las dos vistas (invisible en el lector). */
+    private class NoteBar(
+        val root: LinearLayout,
+        val statusDot: View
+    )
+
+    private fun buildNoteBar(
+        title: String,
+        path: String,
+        isHome: Boolean,
+        primaryIcon: FlatIcon,
+        primaryDescription: String,
+        primaryAction: () -> Unit,
+        toggleIcon: FlatIcon,
+        toggleDescription: String,
+        drawer: LinearLayout
+    ): NoteBar {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
+            setBackgroundColor(SURFACE)
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
+        val mainRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp(46))
+        }
+        mainRow.addView(android.widget.ImageView(this).apply {
+            setImageDrawable(FlatIconDrawable(FlatIcon.NOTE, SECONDARY, dp(18)))
+            contentDescription = null
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+                rightMargin = dp(7)
+            }
+        })
+        mainRow.addView(TextView(this).apply {
+            text = title + if (isHome) "  \u2302" else ""
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                rightMargin = dp(7)
+            }
+        })
+        mainRow.addView(TextView(this).apply {
+            text = "($path)"
+            setTextColor(MUTED)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        val statusDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#f59e0b"))
+            }
+            visibility = View.INVISIBLE
+            contentDescription = "Cambios sin guardar"
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                leftMargin = dp(6)
+                rightMargin = dp(2)
+            }
+        }
+        mainRow.addView(statusDot)
+        mainRow.addView(FlatIconButton(this, primaryIcon, Color.WHITE).apply {
+            contentDescription = primaryDescription
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ACCENT)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(34)).apply {
+                leftMargin = dp(6)
+            }
+            setOnClickListener { primaryAction() }
+        })
+        val toggle = FlatIconButton(this, toggleIcon, TEXT, withChevron = true).apply {
+            contentDescription = toggleDescription
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(TERTIARY)
+                setStroke(dp(1), BORDER)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(34)).apply {
+                leftMargin = dp(6)
+            }
+        }
+        toggle.setOnClickListener {
+            val open = drawer.visibility != View.VISIBLE
+            drawer.visibility = if (open) View.VISIBLE else View.GONE
+            toggle.expanded = open
+        }
+        mainRow.addView(toggle)
+        bar.addView(mainRow, LinearLayout.LayoutParams(MATCH, dp(46)))
+        bar.addView(drawer, LinearLayout.LayoutParams(MATCH, WRAP))
+        bar.addView(View(this).apply {
+            setBackgroundColor(BORDER)
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
+        })
+        return NoteBar(bar, statusDot)
+    }
+
     private fun renderReaderInto(container: LinearLayout, path: String) {
         container.removeAllViews()
         // Sin padding lateral: la barra de nota va de borde a borde.
@@ -2129,63 +2240,6 @@ class MainActivity : Activity() {
             return
         }
         val isHome = homeNotePath() == path
-        // --- .note-view-bar de la PWA: fila fina pegada bajo la navbar,
-        // sin caja grande; sangra hasta los bordes del contenedor.
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP or Gravity.START
-            setBackgroundColor(SURFACE)
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
-                bottomMargin = dp(10)
-            }
-        }
-        val mainRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(5), dp(8), dp(5))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        }
-        mainRow.addView(TextView(this).apply {
-            text = "📝 ${note.title}" + if (isHome) "  🏠" else ""
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
-                rightMargin = dp(7)
-            }
-        })
-        mainRow.addView(TextView(this).apply {
-            text = "(${note.path})"
-            setTextColor(MUTED)
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        })
-        // ✏️ .note-view-edit-btn: cuadrado acento.
-        mainRow.addView(Button(this).apply {
-            text = "✏️"
-            contentDescription = "Editar nota"
-            textSize = 14f
-            isAllCaps = false
-            includeFontPadding = false
-            minWidth = 0
-            minHeight = 0
-            minimumWidth = 0
-            minimumHeight = 0
-            setPadding(0, 0, 0, 0)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(ACCENT)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(34)).apply {
-                leftMargin = dp(6)
-            }
-            setOnClickListener { openEditor(path) }
-        })
         val details = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
@@ -2194,34 +2248,6 @@ class MainActivity : Activity() {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
-        val toggle = Button(this).apply {
-            text = "ℹ️ ▾"
-            contentDescription = "Detalles de la nota"
-            setTextColor(TEXT)
-            textSize = 12f
-            isAllCaps = false
-            includeFontPadding = false
-            minWidth = 0
-            minHeight = 0
-            minimumWidth = 0
-            minimumHeight = 0
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(TERTIARY)
-                setStroke(dp(1), BORDER)
-            }
-            setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(34)).apply {
-                leftMargin = dp(6)
-            }
-        }
-        toggle.setOnClickListener {
-            val open = details.visibility != View.VISIBLE
-            details.visibility = if (open) View.VISIBLE else View.GONE
-            toggle.text = if (open) "ℹ️ ▴" else "ℹ️ ▾"
-        }
-        mainRow.addView(toggle)
-        bar.addView(mainRow, LinearLayout.LayoutParams(MATCH, WRAP))
         // --- cajón de detalles
         val date = Regex("""(?im)^#\+date:\s*<?([0-9]{4}-[0-9]{2}-[0-9]{2})""")
             .find(note.content)?.groupValues?.get(1)
@@ -2282,7 +2308,17 @@ class MainActivity : Activity() {
             confirmDeleteNote(note)
         })
         details.addView(actions, LinearLayout.LayoutParams(MATCH, WRAP))
-        bar.addView(details, LinearLayout.LayoutParams(MATCH, WRAP))
+        val bar = buildNoteBar(
+            title = note.title, path = note.path, isHome = isHome,
+            primaryIcon = FlatIcon.PENCIL, primaryDescription = "Editar nota",
+            primaryAction = { openEditor(path) },
+            toggleIcon = FlatIcon.INFO, toggleDescription = "Detalles de la nota",
+            drawer = details
+        ).root.apply {
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                bottomMargin = dp(10)
+            }
+        }
         container.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
         // Contenido con el padding lateral que antes ponía el contenedor;
         // la barra de arriba queda a ancho entero, de borde a borde.
@@ -2882,8 +2918,8 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Editor como note_edit.html: barra .note-edit-bar (📝 título (ruta),
-     * 💾 guardar en acento, 🛠️▾ herramientas), cajón con la toolbar de la
+     * Editor como note_edit.html: misma barra que el lector (título (ruta),
+     * guardar en acento, herramientas▾), cajón con la toolbar de la
      * PWA y área monoespaciada a todo el ancho/alto, sin cuadro exterior.
      */
     private fun showEditor(
@@ -2904,102 +2940,20 @@ class MainActivity : Activity() {
             layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
         }
 
-        // .note-edit-bar
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP or Gravity.START
-            setBackgroundColor(SURFACE)
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        }
-        val mainRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        }
-        mainRow.addView(iconButton("←", "Volver") { confirmLeaveEditor { leaveEditorToReader() } })
-        mainRow.addView(TextView(this).apply {
-            text = "📝 $title"
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        })
-        mainRow.addView(TextView(this).apply {
-            text = "($path)"
-            setTextColor(MUTED)
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        })
-        editorStatus = TextView(this).apply {
-            setTextColor(Color.parseColor("#f59e0b"))
-            textSize = 12f
-            maxLines = 1
-            setPadding(dp(6), 0, dp(2), 0)
-        }
-        mainRow.addView(editorStatus)
-        // 💾 .note-edit-save-btn
-        mainRow.addView(Button(this).apply {
-            text = "💾"
-            contentDescription = "Guardar cambios en GitHub"
-            textSize = 14f
-            isAllCaps = false
-            includeFontPadding = false
-            minWidth = 0
-            minHeight = 0
-            minimumWidth = 0
-            minimumHeight = 0
-            setPadding(0, 0, 0, 0)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(ACCENT)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(34)).apply {
-                leftMargin = dp(6)
-            }
-            setOnClickListener { saveEditor() }
-        })
+        // Misma barra que el lector: guardar + herramientas.
         val toolsDrawer = buildEditorToolbar()
         toolsDrawer.visibility = View.GONE
-        val toggle = Button(this).apply {
-            text = "🛠️ ▾"
-            contentDescription = "Herramientas de edición"
-            setTextColor(TEXT)
-            textSize = 12f
-            isAllCaps = false
-            includeFontPadding = false
-            minWidth = 0
-            minHeight = 0
-            minimumWidth = 0
-            minimumHeight = 0
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(TERTIARY)
-                setStroke(dp(1), BORDER)
-            }
-            setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(34)).apply {
-                leftMargin = dp(6)
-            }
-        }
-        toggle.setOnClickListener {
-            val open = toolsDrawer.visibility != View.VISIBLE
-            toolsDrawer.visibility = if (open) View.VISIBLE else View.GONE
-            toggle.text = if (open) "🛠️ ▴" else "🛠️ ▾"
-        }
-        mainRow.addView(toggle)
-        bar.addView(mainRow, LinearLayout.LayoutParams(MATCH, WRAP))
-        bar.addView(toolsDrawer, LinearLayout.LayoutParams(MATCH, WRAP))
-        bar.addView(View(this).apply {
-            setBackgroundColor(BORDER)
-            layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
-        })
-        content.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        val noteBar = buildNoteBar(
+            title = title, path = path, isHome = homeNotePath() == path,
+            primaryIcon = FlatIcon.SAVE,
+            primaryDescription = "Guardar cambios en GitHub",
+            primaryAction = { saveEditor() },
+            toggleIcon = FlatIcon.WRENCH,
+            toggleDescription = "Herramientas de edición",
+            drawer = toolsDrawer
+        )
+        editorStatus = noteBar.statusDot
+        content.addView(noteBar.root, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // Texto a pantalla completa: sin cuadro, borde ni márgenes
         // exteriores, para aprovechar todo el espacio disponible.
@@ -3043,11 +2997,10 @@ class MainActivity : Activity() {
     }
 
     private fun updateEditorStatus() {
-        editorStatus?.text = when {
-            editorSaving -> "Guardando…"
-            editorDirty() -> "● sin guardar"
-            else -> ""
-        }
+        val dirty = editorSaving || editorDirty()
+        editorStatus?.visibility = if (dirty) View.VISIBLE else View.INVISIBLE
+        editorStatus?.contentDescription =
+            if (editorSaving) "Guardando…" else "Cambios sin guardar"
     }
 
     /** Toolbar de la PWA en dos filas, sobre cajón #111a28. */
@@ -3064,7 +3017,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = FrameLayout.LayoutParams(WRAP, WRAP)
         }
-        fun tool(label: String, roam: Boolean = false, action: () -> Unit): Button =
+        fun tool(label: String, roam: Boolean = false, icon: FlatIcon? = null, action: () -> Unit): Button =
             Button(this).apply {
                 text = label
                 textSize = 13f
@@ -3086,6 +3039,13 @@ class MainActivity : Activity() {
                         setStroke(dp(1), Color.TRANSPARENT)
                     }
                 }
+                if (icon != null) {
+                    val tint = if (roam) Color.parseColor("#d8b4fe") else TEXT
+                    setCompoundDrawablesWithIntrinsicBounds(
+                        FlatIconDrawable(icon, tint, dp(16)), null, null, null
+                    )
+                    compoundDrawablePadding = dp(5)
+                }
                 setPadding(dp(9), dp(6), dp(9), dp(6))
                 layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
                     rightMargin = dp(2)
@@ -3106,16 +3066,16 @@ class MainActivity : Activity() {
         row1.addView(tool("I") { applyEdit { t, s, e -> NoteEditing.wrapFormat(t, s, e, "/") } })
         row1.addView(tool("~C~") { applyEdit { t, s, e -> NoteEditing.wrapFormat(t, s, e, "~") } })
         row1.addView(sep())
-        row1.addView(tool("📑 TOC") { applyEdit { t, s, _ -> NoteEditing.insertToc(t, s) } })
+        row1.addView(tool("TOC", icon = FlatIcon.TOC) { applyEdit { t, s, _ -> NoteEditing.insertToc(t, s) } })
         drawer.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(row1)
         })
         val row2 = toolRow()
-        row2.addView(tool("🖥️ Código") { applyEdit { t, s, _ -> NoteEditing.insertCodeBlock(t, s) } })
-        row2.addView(tool("☑️ Tarea") { applyEdit { t, s, _ -> NoteEditing.insertTask(t, s) } })
-        row2.addView(tool("🌐 Web") { showWebLinkDialog() })
-        row2.addView(tool("🔗 Nota Org", roam = true) { showLinkPicker() })
+        row2.addView(tool("Código", icon = FlatIcon.CODE) { applyEdit { t, s, _ -> NoteEditing.insertCodeBlock(t, s) } })
+        row2.addView(tool("Tarea", icon = FlatIcon.TASK) { applyEdit { t, s, _ -> NoteEditing.insertTask(t, s) } })
+        row2.addView(tool("Web", icon = FlatIcon.GLOBE) { showWebLinkDialog() })
+        row2.addView(tool("Nota Org", roam = true, icon = FlatIcon.LINK) { showLinkPicker() })
         drawer.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(row2)
@@ -3291,7 +3251,7 @@ class MainActivity : Activity() {
                             toast(
                                 (e.message ?: "No se pudo guardar.") +
                                     " Tu borrador queda guardado en el móvil; " +
-                                    "pulsa 💾 para reintentar."
+                                    "pulsa guardar para reintentar."
                             )
                         }
                     }
@@ -4029,7 +3989,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.4.5"
+        private const val APP_VERSION = "0.4.6"
         private const val HEADER_HEIGHT_DP = 64
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.4.5): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.4.6): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -20,10 +20,17 @@ de cabecera de altura fija anclada arriba (corrección de la pantalla sin
 notas de la v0.3.0/0.3.1) y la versión se muestra en pequeño bajo el
 título «🧠 Notas» de la navbar; no hay línea de estado (repo y caché
 se ven en Ajustes) y el editor usa todo el ancho/alto sin cuadro
-exterior alrededor del texto. La barra de la nota en el lector ocupa
-el ancho entero bajo la navbar, sin botón de atrás (se vuelve con el
-gesto/botón del sistema) y con los botones ✏️ e ℹ️ compactos para que
-quepa el título y la ruta del archivo a la izquierda.
+exterior alrededor del texto. La barra de la nota es **la misma en la vista renderizada y en la de
+edición** (ancho entero bajo la navbar, misma altura y botones en las
+mismas posiciones, sin botón de atrás: se vuelve con el gesto/botón del
+sistema), con iconos **flat monocromos** dibujados como vectores en
+código (`FlatIcons.kt`: nota, lápiz, información, disquete, llave
+inglesa y chevron, mismo trazo y un solo color) en lugar de emojis de
+colores; el mismo estilo se aplica a los iconos del cajón de
+herramientas del editor. En el lector los botones son editar e info ▾;
+en el editor, guardar y herramientas ▾, con un punto ámbar de cambios
+sin guardar en un hueco fijo para que la barra no salte al cambiar de
+vista.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,
@@ -53,7 +60,7 @@ quepa el título y la ruta del archivo a la izquierda.
   horizontal); en Ajustes → «Dos columnas» se puede forzar siempre
   (también en vertical) o nunca. El árbol siempre va 50/50.
 - Lector nativo de Org como la PWA: barra de nota fina bajo la navbar
-  («📝 título (ruta)», ✏️ azul e «ℹ️ ▾»), encabezados de nivel 1 en
+  (icono de nota flat, «título (ruta)», lápiz azul e info ▾), encabezados de nivel 1 en
   azul con línea separadora, `#+TOC: headlines N` renderizado como caja
   «📑 TABLA DE CONTENIDOS» (borde izquierdo acento, entradas indentadas
   que hacen scroll a su encabezado), etiquetas de encabezado
