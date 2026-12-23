@@ -12,12 +12,14 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.3.1): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.3.2): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas, formato en dos columnas, nota de inicio configurable
-y autoactualización desde este repositorio. La v0.3.1 corrige una
-pantalla sin notas de la v0.3.0 (la navbar se medía a pantalla completa
-y ocultaba buscador y lista) y añade estado vacío con botón de
-sincronizar cuando no hay notas que mostrar.
+y autoactualización desde este repositorio. La v0.3.2 corrige la pantalla
+sin notas de la v0.3.0/0.3.1 (la navbar se medía a pantalla completa y
+quedaba centrada, ocultando buscador y lista) con una estructura de
+pantalla de cabecera de altura fija anclada arriba, y muestra la versión
+en la línea de estado. También hay estado vacío con botón de sincronizar
+cuando no hay notas que mostrar.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,

@@ -177,29 +177,32 @@ class MainActivity : Activity() {
      * sincroniza al tocarlo y, en pantallas estrechas, menú ☰ como en móvil.
      */
     private fun appHeader(showMenu: Boolean = true): LinearLayout {
-        // LayoutParams explícitos en todo el árbol de la cabecera: sin ellos,
-        // en el POCO la navbar se medía a pantalla completa y su contenido
-        // quedaba centrado verticalmente, ocultando el resto de la pantalla
-        // (v0.3.0). La cabecera es MATCH x WRAP y va pegada arriba.
+        // Altura FIJA (HEADER_HEIGHT_DP): la cabecera se ancla arriba en un
+        // FrameLayout (framedScreen) con esta altura exacta. En la v0.3.0/
+        // 0.3.1, con raíz LinearLayout vertical y cabecera WRAP, en el POCO
+        // la navbar se medía a pantalla completa y quedaba centrada,
+        // ocultando buscador y notas; con altura fija es imposible.
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(SURFACE)
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            layoutParams = FrameLayout.LayoutParams(MATCH, dp(HEADER_HEIGHT_DP))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            setPadding(dp(16), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp(HEADER_HEIGHT_DP - 1))
         }
+        val wide = resources.configuration.screenWidthDp >= 600
         header.addView(TextView(this).apply {
             text = "🧠 Notas"
             setTextColor(Color.WHITE)
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+            layoutParams = if (wide) LinearLayout.LayoutParams(WRAP, WRAP)
+                else LinearLayout.LayoutParams(0, WRAP, 1f)
             setOnClickListener {
                 if (token != null) confirmLeaveEditor {
                     leaveEditorCleanup()
@@ -209,7 +212,6 @@ class MainActivity : Activity() {
                 }
             }
         })
-        val wide = resources.configuration.screenWidthDp >= 600
         if (showMenu && wide) {
             val links = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -234,10 +236,6 @@ class MainActivity : Activity() {
                 }
             })
             header.addView(links, LinearLayout.LayoutParams(0, WRAP, 1f))
-        } else {
-            header.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-            })
         }
         val chipLabel = config?.owner?.takeIf { it.isNotBlank() }
             ?.let { "👤 $it" } ?: "👤 GitHub"
@@ -258,7 +256,7 @@ class MainActivity : Activity() {
         if (showMenu && !wide) {
             header.addView(iconButton("☰", "Menú") { showAppMenu() })
         }
-        wrap.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
+        wrap.addView(header, LinearLayout.LayoutParams(MATCH, dp(HEADER_HEIGHT_DP - 1)))
         wrap.addView(View(this).apply {
             setBackgroundColor(BORDER)
             layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
@@ -321,26 +319,43 @@ class MainActivity : Activity() {
         )
     }
 
-    /** Pantalla con cabecera PWA fija y contenido desplazable debajo. */
-    private fun setScreen(content: LinearLayout, showMenu: Boolean = true) {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP or Gravity.START
+    /**
+     * Raíz de pantalla estructuralmente garantizada: FrameLayout con la
+     * cabecera de ALTURA FIJA anclada arriba (gravity TOP) y el contenido
+     * ocupando el resto con marginTop = altura de la cabecera. Sustituye al
+     * LinearLayout vertical cabecera-WRAP + contenido-con-peso, que en el
+     * POCO de Jorge medía la navbar a pantalla completa (v0.3.0/0.3.1).
+     */
+    private fun framedScreen(header: View, content: View) {
+        val root = FrameLayout(this).apply {
             setBackgroundColor(BG)
             layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
         }
-        root.addView(appHeader(showMenu), LinearLayout.LayoutParams(MATCH, WRAP))
-        content.layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
         root.addView(
-            ScrollView(this).apply {
-                setBackgroundColor(BG)
-                isFillViewport = true
-                addView(content)
-            },
-            LinearLayout.LayoutParams(MATCH, 0, 1f)
+            content,
+            FrameLayout.LayoutParams(MATCH, MATCH, Gravity.TOP or Gravity.START).apply {
+                topMargin = dp(HEADER_HEIGHT_DP)
+            }
+        )
+        root.addView(
+            header,
+            FrameLayout.LayoutParams(
+                MATCH, dp(HEADER_HEIGHT_DP), Gravity.TOP or Gravity.START
+            )
         )
         applySystemBarInsets(root)
         setContentView(root)
+    }
+
+    /** Pantalla con cabecera PWA fija y contenido desplazable debajo. */
+    private fun setScreen(content: LinearLayout, showMenu: Boolean = true) {
+        content.layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(BG)
+            isFillViewport = true
+            addView(content)
+        }
+        framedScreen(appHeader(showMenu), scroll)
     }
 
     private fun styledDialog(builder: AlertDialog.Builder): AlertDialog {
@@ -715,18 +730,17 @@ class MainActivity : Activity() {
     private fun showMain() {
         screen = "main"
         val twoColumn = isTwoColumn()
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
-            layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
         }
-        root.addView(appHeader(), LinearLayout.LayoutParams(MATCH, WRAP))
         statusText = bodyText(statusLine()).apply {
             setPadding(dp(16), dp(8), dp(16), dp(2))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
-        root.addView(statusText)
+        content.addView(statusText)
 
         if (twoColumn) {
             val body = LinearLayout(this).apply {
@@ -752,9 +766,8 @@ class MainActivity : Activity() {
             }
             readerScroll.addView(readerContainer)
             body.addView(readerScroll, LinearLayout.LayoutParams(0, MATCH, 60f))
-            root.addView(body, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            applySystemBarInsets(root)
-            setContentView(root)
+            content.addView(body, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            framedScreen(appHeader(), content)
             refreshList()
             val path = currentPath
             if (path != null && db.summaryByPath(path) != null) {
@@ -784,19 +797,17 @@ class MainActivity : Activity() {
                 layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
             }
             readerScroll.addView(readerContainer)
-            root.addView(readerScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            applySystemBarInsets(root)
-            setContentView(root)
+            content.addView(readerScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            framedScreen(appHeader(), content)
             renderReaderInto(readerContainer!!, currentPath!!)
         } else {
             currentPath = null
             readerContainer = null
-            root.addView(
+            content.addView(
                 buildListPane(compact = false),
                 LinearLayout.LayoutParams(MATCH, 0, 1f)
             )
-            applySystemBarInsets(root)
-            setContentView(root)
+            framedScreen(appHeader(), content)
             refreshList()
         }
     }
@@ -1009,7 +1020,7 @@ class MainActivity : Activity() {
         val cfg = config ?: return ""
         return "${cfg.fullName} · rama ${cfg.branch}" +
             (if (cfg.folder.isNotBlank()) " · ${cfg.folder}/" else "") +
-            " · ${db.count()} notas en caché"
+            " · ${db.count()} notas en caché · v$APP_VERSION"
     }
 
     private fun refreshList() {
@@ -2344,13 +2355,12 @@ class MainActivity : Activity() {
         editorTitle = title
         editorSaving = false
 
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
-            layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
         }
-        root.addView(appHeader(), LinearLayout.LayoutParams(MATCH, WRAP))
 
         // .note-edit-bar
         val bar = LinearLayout(this).apply {
@@ -2438,7 +2448,7 @@ class MainActivity : Activity() {
             setBackgroundColor(BORDER)
             layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
         })
-        root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        content.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // .editor-pane + .editor-textarea
         val pane = LinearLayout(this).apply {
@@ -2485,12 +2495,11 @@ class MainActivity : Activity() {
             })
         }
         pane.addView(editorField)
-        root.addView(pane, LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
+        content.addView(pane, LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
             leftMargin = dp(12); rightMargin = dp(12)
             topMargin = dp(12); bottomMargin = dp(12)
         })
-        applySystemBarInsets(root)
-        setContentView(root)
+        framedScreen(appHeader(), content)
         updateEditorStatus()
         editorField?.post {
             editorField?.requestFocus()
@@ -3445,9 +3454,12 @@ class MainActivity : Activity() {
                 setColor(Color.TRANSPARENT)
                 setStroke(dp(1), BORDER)
             }
-            minWidth = dp(48)
-            minHeight = dp(48)
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+            minWidth = 0
+            minHeight = 0
+            minimumWidth = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(46))
             setOnClickListener { onClick() }
         }
 
@@ -3477,6 +3489,8 @@ class MainActivity : Activity() {
         }
 
     companion object {
+        private const val APP_VERSION = "0.3.2"
+        private const val HEADER_HEIGHT_DP = 64
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         // Paleta de la PWA de notas (style.css / org.css).

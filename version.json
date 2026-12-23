@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "0.3.1",
+  "versionCode": 7,
+  "versionName": "0.3.2",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "0082682c7b36d9673cbf46722974f8538d5d203a86301570636f20859d533cd4",
-  "notes": "Corrección urgente: en la v0.3.0 la navbar se medía a pantalla completa y no se veían buscador ni notas. Layout con parámetros explícitos en todas las pantallas y estado vacío con botón de sincronizar si no hay notas que mostrar."
+  "sha256": "48567dde96f3f9106acb6ca2f48f857f66d63f9757413037220b98f54473e195",
+  "notes": "Corrección estructural de la pantalla sin notas: cabecera de altura fija anclada arriba en todas las pantallas y versión visible en la línea de estado."
 }
