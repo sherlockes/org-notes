@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "0.3.2",
+  "versionCode": 8,
+  "versionName": "0.4.0",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "48567dde96f3f9106acb6ca2f48f857f66d63f9757413037220b98f54473e195",
-  "notes": "Corrección estructural de la pantalla sin notas: cabecera de altura fija anclada arriba en todas las pantallas y versión visible en la línea de estado."
+  "sha256": "20b2050e946ef097ad1d78250a15ad2ecc481beedaf0b57146353426f6778829",
+  "notes": "Pantalla principal como la vista árbol móvil de la PWA: dos columnas 50/50, cadena desde la nota raíz a la izquierda con las huérfanas abajo, enlaces salientes a la derecha y botón ↗ para abrir cada nota. La lista y el buscador quedan en el menú."
 }

@@ -84,6 +84,13 @@ class MainActivity : Activity() {
     private var selectedTag: String? = null
     private var homeOpenedThisSession = false
     private var homeSyncChecked = false
+    // Vista árbol (pantalla principal, como la PWA): cadena desde la raíz,
+    // huérfana seleccionada y si la principal es árbol o lista/búsqueda.
+    private var mainView: String = "tree"
+    private val treeChain = mutableListOf<String>()
+    private var treeSelectedOrphan: String? = null
+    private var treeLeftScroll: ScrollView? = null
+    private var treeRightScroll: ScrollView? = null
     private var tagsBarRow: LinearLayout? = null
     private var emptyStateView: LinearLayout? = null
     private var emptyStateText: TextView? = null
@@ -113,6 +120,11 @@ class MainActivity : Activity() {
         savedInstanceState?.getStringArrayList(KEY_HISTORY)?.let {
             noteHistory.clear(); noteHistory.addAll(it)
         }
+        savedInstanceState?.getStringArrayList(KEY_TREE_CHAIN)?.let {
+            treeChain.clear(); treeChain.addAll(it)
+        }
+        treeSelectedOrphan = savedInstanceState?.getString(KEY_TREE_ORPHAN)
+        mainView = savedInstanceState?.getString(KEY_MAIN_VIEW) ?: "tree"
         config = store.savedConfig()
         if (store.hasConfig) {
             showLockScreen(autoPrompt = true)
@@ -146,6 +158,9 @@ class MainActivity : Activity() {
         outState.putString(KEY_CURRENT_PATH, currentPath)
         outState.putString(KEY_SEARCH_QUERY, searchField?.text?.toString() ?: searchQuery)
         outState.putStringArrayList(KEY_HISTORY, ArrayList(noteHistory))
+        outState.putStringArrayList(KEY_TREE_CHAIN, ArrayList(treeChain))
+        outState.putString(KEY_TREE_ORPHAN, treeSelectedOrphan)
+        outState.putString(KEY_MAIN_VIEW, mainView)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -153,7 +168,7 @@ class MainActivity : Activity() {
         // La Activity no se recrea al girar (configChanges): se reconstruye
         // la pantalla principal para pasar de una a dos columnas o al revés,
         // conservando búsqueda, nota abierta e historial.
-        if (screen == "main" && token != null) {
+        if ((screen == "main" || screen == "tree") && token != null) {
             searchQuery = searchField?.text?.toString() ?: searchQuery
             showMain()
         }
@@ -208,6 +223,9 @@ class MainActivity : Activity() {
                     leaveEditorCleanup()
                     currentPath = null
                     noteHistory.clear()
+                    mainView = "tree"
+                    treeChain.clear()
+                    treeSelectedOrphan = null
                     showMain()
                 }
             }
@@ -218,11 +236,17 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
             }
-            links.addView(navLink("📝 Notas", active = screen == "main") {
+            links.addView(navLink("🌳 Árbol", active = screen == "tree") {
                 if (token != null) confirmLeaveEditor {
                     leaveEditorCleanup()
-                    currentPath = null
-                    noteHistory.clear()
+                    mainView = "tree"
+                    showMain()
+                } else showLockScreen(autoPrompt = false)
+            })
+            links.addView(navLink("📝 Lista", active = screen == "main") {
+                if (token != null) confirmLeaveEditor {
+                    leaveEditorCleanup()
+                    mainView = "list"
                     showMain()
                 } else showLockScreen(autoPrompt = false)
             })
@@ -272,6 +296,7 @@ class MainActivity : Activity() {
             textSize = 15f
             setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(if (active) TERTIARY else Color.TRANSPARENT)
@@ -286,7 +311,7 @@ class MainActivity : Activity() {
 
     private fun showAppMenu() {
         val options = arrayOf(
-            "📝 Notas", "➕ Nueva nota", "⟳ Sincronizar",
+            "🌳 Árbol", "📝 Lista y búsqueda", "➕ Nueva nota", "⟳ Sincronizar",
             "🕸️ Grafo (próximamente)", "⚙️ Configuración", "⬇ Buscar actualización"
         )
         styledDialog(
@@ -296,24 +321,28 @@ class MainActivity : Activity() {
                     when (which) {
                         0 -> if (token != null) confirmLeaveEditor {
                                 leaveEditorCleanup()
-                                currentPath = null
-                                noteHistory.clear()
+                                mainView = "tree"
                                 showMain()
                             } else showLockScreen(autoPrompt = false)
                         1 -> if (token != null) confirmLeaveEditor {
                                 leaveEditorCleanup()
+                                mainView = "list"
+                                showMain()
+                            } else showLockScreen(autoPrompt = false)
+                        2 -> if (token != null) confirmLeaveEditor {
+                                leaveEditorCleanup()
                                 showNewNote()
                             } else toast("Desbloquea primero con tu huella.")
-                        2 -> if (token != null) confirmLeaveEditor {
+                        3 -> if (token != null) confirmLeaveEditor {
                                 leaveEditorCleanup()
                                 showMain(); syncNotes(auto = false)
                             } else toast("Desbloquea primero con tu huella.")
-                        3 -> toast("El grafo llegará en una fase posterior.")
-                        4 -> confirmLeaveEditor {
+                        4 -> toast("El grafo llegará en una fase posterior.")
+                        5 -> confirmLeaveEditor {
                                 leaveEditorCleanup()
                                 showSettings()
                             }
-                        5 -> updateManager.checkForUpdate(manual = true)
+                        6 -> updateManager.checkForUpdate(manual = true)
                     }
                 }
         )
@@ -442,6 +471,7 @@ class MainActivity : Activity() {
                 } else {
                     token = decrypted
                     config = store.savedConfig()
+                    mainView = "tree"
                     showMain()
                     openHomeNoteIfNeeded()
                     if (pendingShare != null) handlePendingShare()
@@ -722,12 +752,17 @@ class MainActivity : Activity() {
         else -> resources.configuration.screenWidthDp >= TWO_COLUMN_MIN_WIDTH_DP
     }
 
+    /** Pantalla principal: árbol (por defecto, como la PWA) o lista/búsqueda. */
+    private fun showMain() {
+        if (mainView == "tree") showTree() else showListMain()
+    }
+
     /**
-     * Pantalla principal estilo PWA: en dos columnas, lista/buscador a la
+     * Lista/búsqueda estilo PWA: en dos columnas, lista/buscador a la
      * izquierda (~40%) y lector a la derecha; en una columna, lista a
      * pantalla completa y lector al tocar una nota.
      */
-    private fun showMain() {
+    private fun showListMain() {
         screen = "main"
         val twoColumn = isTwoColumn()
         val content = LinearLayout(this).apply {
@@ -810,6 +845,390 @@ class MainActivity : Activity() {
             framedScreen(appHeader(), content)
             refreshList()
         }
+    }
+
+    /**
+     * Pantalla principal: vista árbol móvil de la PWA (tree.css MOBILE SPLIT
+     * VIEW 50/50). Izquierda: cadena desde la raíz y, pegadas abajo, las
+     * huérfanas. Derecha: enlaces salientes de la nota activa. Tocar una
+     * tarjeta selecciona ese nivel; el botón ↗ (o pulsación larga) abre la
+     * nota en el lector, y al volver se regresa al árbol en el mismo estado.
+     */
+    private fun showTree(scrollLeftToBottom: Boolean = false) {
+        screen = "tree"
+        notesList = null
+        notesAdapter = null
+        searchField = null
+        readerContainer = null
+        emptyStateView = null
+        emptyStateText = null
+        emptyStateClearButton = null
+        val leftScrollY = treeLeftScroll?.scrollY ?: 0
+        val rightScrollY = treeRightScroll?.scrollY ?: 0
+
+        val summaries = runCatching { db.allSummaries() }.getOrElse { e ->
+            CrashLog.record(this, "árbol: leer caché", e)
+            emptyList()
+        }
+        val infos = summaries.map {
+            TreeNoteInfo(it.path, it.title, it.noteId, it.outgoingIds, it.outgoingFiles)
+        }
+        val byPath = infos.associateBy { it.path }
+        val graph = TreeLogic.graph(infos)
+        val root = TreeLogic.rootPath(infos, homeNotePath(), config?.folder ?: "")
+        val pruned = TreeLogic.pruneChain(treeChain, byPath.keys, root)
+        treeChain.clear()
+        treeChain.addAll(pruned)
+        if (treeSelectedOrphan != null && treeSelectedOrphan !in byPath) {
+            treeSelectedOrphan = null
+        }
+        val orphans = TreeLogic.orphans(infos, graph, root)
+        val activePath = TreeLogic.activePath(treeChain, treeSelectedOrphan)
+        val activeOutgoing = activePath?.let { graph[it] }.orEmpty()
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
+            setBackgroundColor(BG)
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+        }
+        val columns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(BG)
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+        }
+
+        // ---- Columna izquierda: cadena + huérfanas pegadas abajo.
+        val leftContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
+            setBackgroundColor(BG)
+            setPadding(dp(10), dp(10), dp(4), dp(8))
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+        }
+        if (treeChain.isEmpty()) {
+            leftContent.addView(alertText(
+                "Todavía no hay notas en el móvil.\nSincroniza para descargarlas de GitHub.",
+                "info"
+            ))
+            leftContent.addView(primaryButton("⟳ Sincronizar ahora") {
+                syncNotes(auto = false)
+            })
+        }
+        treeChain.forEachIndexed { index, path ->
+            val info = byPath[path] ?: return@forEachIndexed
+            val isCurrent = treeSelectedOrphan == null && index == treeChain.lastIndex
+            leftContent.addView(treeChainCard(info, isCurrent, showBack = !isCurrent) {
+                treeSelectedOrphan = null
+                val trimmed = TreeLogic.backtrack(treeChain, index)
+                treeChain.clear()
+                treeChain.addAll(trimmed)
+                showTree()
+            })
+            if (index < treeChain.lastIndex) {
+                leftContent.addView(TextView(this).apply {
+                    text = "↓"
+                    setTextColor(ACCENT)
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(1), 0, dp(1))
+                    layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+                })
+            }
+        }
+        // Espaciador: empuja las huérfanas al fondo (margin-top: auto).
+        leftContent.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+        })
+        if (orphans.isNotEmpty()) {
+            leftContent.addView(View(this).apply {
+                background = dashedLineDrawable()
+                layoutParams = LinearLayout.LayoutParams(MATCH, dp(2)).apply {
+                    topMargin = dp(10)
+                    bottomMargin = dp(8)
+                }
+            })
+            leftContent.addView(TextView(this).apply {
+                text = "HUÉRFANAS"
+                setTextColor(MUTED)
+                textSize = 12f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                letterSpacing = 0.08f
+                setPadding(0, dp(2), 0, dp(8))
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            })
+            for (orphan in orphans) {
+                leftContent.addView(
+                    treeOrphanCard(
+                        orphan,
+                        selected = treeSelectedOrphan == orphan.path,
+                        outgoingCount = graph[orphan.path]?.size ?: 0
+                    )
+                )
+            }
+        }
+        val leftScroll = ScrollView(this).apply {
+            setBackgroundColor(BG)
+            isFillViewport = true
+            addView(leftContent)
+        }
+        treeLeftScroll = leftScroll
+        columns.addView(leftScroll, LinearLayout.LayoutParams(0, MATCH, 1f))
+        columns.addView(View(this).apply {
+            setBackgroundColor(Color.argb(204, 51, 65, 85))
+            layoutParams = LinearLayout.LayoutParams(dp(1), MATCH).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(4)
+                leftMargin = dp(2)
+                rightMargin = dp(2)
+            }
+        })
+
+        // ---- Columna derecha: enlaces salientes de la nota activa.
+        val rightContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
+            setBackgroundColor(BG)
+            setPadding(dp(4), dp(10), dp(10), dp(8))
+            layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
+        }
+        if (activeOutgoing.isEmpty()) {
+            rightContent.addView(TextView(this).apply {
+                text = "(Sin enlaces salientes)"
+                setTextColor(MUTED)
+                textSize = 13f
+                setTypeface(typeface, Typeface.ITALIC)
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(24), dp(8), dp(24))
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            })
+        } else {
+            for (targetPath in activeOutgoing) {
+                val target = byPath[targetPath] ?: continue
+                rightContent.addView(treeLinkItem(target))
+            }
+        }
+        val rightScroll = ScrollView(this).apply {
+            setBackgroundColor(BG)
+            addView(rightContent)
+        }
+        treeRightScroll = rightScroll
+        columns.addView(rightScroll, LinearLayout.LayoutParams(0, MATCH, 1f))
+        content.addView(columns, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        statusText = TextView(this).apply {
+            text = "${summaries.size} notas en caché · v$APP_VERSION · ↗ abre la nota"
+            setTextColor(MUTED)
+            textSize = 11f
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(dp(8), dp(3), dp(8), dp(5))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
+        content.addView(statusText)
+        framedScreen(appHeader(), content)
+        leftScroll.post {
+            leftScroll.scrollTo(
+                0,
+                if (scrollLeftToBottom) {
+                    (leftContent.height - leftScroll.height).coerceAtLeast(0)
+                } else leftScrollY
+            )
+        }
+        rightScroll.post { rightScroll.scrollTo(0, rightScrollY) }
+    }
+
+    /** Tarjeta .tree-mobile-card de la cadena (activa con borde acento). */
+    private fun treeChainCard(
+        info: TreeNoteInfo,
+        active: Boolean,
+        showBack: Boolean,
+        onSelect: () -> Unit
+    ): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = treeCardDrawable(active, dashed = false)
+            setPadding(dp(10), dp(9), dp(6), dp(9))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            setOnClickListener { onSelect() }
+            setOnLongClickListener { openNote(info.path); true }
+        }
+        card.addView(TextView(this).apply {
+            text = info.title
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        if (showBack) {
+            card.addView(treeSmallAction("↩", "Ver enlaces de esta nota") { onSelect() })
+        }
+        card.addView(treeSmallAction("↗", "Abrir nota ${info.title}") {
+            openNote(info.path)
+        })
+        return card
+    }
+
+    /** Tarjeta .tree-orphan-card: borde discontinuo y badge «n →». */
+    private fun treeOrphanCard(
+        info: TreeNoteInfo,
+        selected: Boolean,
+        outgoingCount: Int
+    ): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = treeCardDrawable(selected, dashed = !selected)
+            setPadding(dp(10), dp(9), dp(6), dp(9))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                bottomMargin = dp(7)
+            }
+            setOnClickListener {
+                treeSelectedOrphan = if (selected) null else info.path
+                showTree()
+            }
+            setOnLongClickListener { openNote(info.path); true }
+        }
+        card.addView(TextView(this).apply {
+            text = info.title
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        if (outgoingCount > 0) {
+            card.addView(TextView(this).apply {
+                text = "$outgoingCount →"
+                setTextColor(ACCENT)
+                textSize = 12f
+                setTypeface(typeface, Typeface.BOLD)
+                background = pillDrawable(
+                    Color.argb(31, 56, 189, 248), Color.argb(64, 56, 189, 248)
+                )
+                setPadding(dp(7), dp(2), dp(7), dp(2))
+                layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                    rightMargin = dp(4)
+                }
+            })
+        }
+        card.addView(treeSmallAction("↗", "Abrir nota ${info.title}") {
+            openNote(info.path)
+        })
+        return card
+    }
+
+    /** Enlace .tree-mobile-link-item de la columna derecha. */
+    private fun treeLinkItem(target: TreeNoteInfo): LinearLayout {
+        val item = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(SURFACE)
+                setStroke(dp(1), BORDER)
+            }
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                bottomMargin = dp(7)
+            }
+            setOnClickListener {
+                treeSelectedOrphan = null
+                val next = TreeLogic.selectChild(treeChain, target.path)
+                treeChain.clear()
+                treeChain.addAll(next)
+                showTree(scrollLeftToBottom = true)
+            }
+            setOnLongClickListener { openNote(target.path); true }
+        }
+        item.addView(TextView(this).apply {
+            text = target.title
+            setTextColor(SOFT)
+            textSize = 14f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        item.addView(TextView(this).apply {
+            text = "→"
+            setTextColor(Color.argb(191, 56, 189, 248))
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+        })
+        return item
+    }
+
+    private fun treeSmallAction(
+        label: String,
+        description: String,
+        onClick: () -> Unit
+    ): TextView = TextView(this).apply {
+        text = label
+        contentDescription = description
+        setTextColor(SECONDARY)
+        textSize = 15f
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            cornerRadius = dp(4).toFloat()
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), BORDER)
+        }
+        setPadding(dp(7), dp(3), dp(7), dp(3))
+        layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            leftMargin = dp(5)
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun treeCardDrawable(active: Boolean, dashed: Boolean): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = dp(8).toFloat()
+            setColor(if (active) Color.argb(20, 56, 189, 248) else SURFACE)
+            val width = maxOf(1, (1.5f * resources.displayMetrics.density).toInt())
+            if (dashed) {
+                setStroke(width, BORDER, dp(5).toFloat(), dp(4).toFloat())
+            } else {
+                setStroke(width, if (active) ACCENT else BORDER)
+            }
+        }
+
+    private fun dashedLineDrawable(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        setColor(Color.TRANSPARENT)
+        setStroke(dp(1), Color.argb(77, 148, 163, 184), dp(4).toFloat(), dp(4).toFloat())
+    }
+
+    /** Lector a pantalla completa (desde el árbol); atrás vuelve al árbol. */
+    private fun showReader(path: String) {
+        screen = "reader"
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
+            setBackgroundColor(BG)
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+        }
+        statusText = bodyText(statusLine()).apply {
+            setPadding(dp(16), dp(8), dp(16), dp(2))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
+        content.addView(statusText)
+        val readerScroll = ScrollView(this).apply { setBackgroundColor(BG) }
+        readerContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
+            setBackgroundColor(BG)
+            setPadding(dp(16), dp(12), dp(16), dp(20))
+            layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
+        }
+        readerScroll.addView(readerContainer)
+        content.addView(readerScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        framedScreen(appHeader(), content)
+        renderReaderInto(readerContainer!!, path)
     }
 
     private fun buildListPane(compact: Boolean): LinearLayout {
@@ -981,7 +1400,8 @@ class MainActivity : Activity() {
         })
         container.addView(TextView(this).apply {
             text = "Selecciona una nota de la izquierda para leerla aquí.\n" +
-                "Los enlaces entre notas se abren en esta columna."
+                "Los enlaces entre notas se abren en esta columna.\n" +
+                "La vista 🌳 Árbol está en el menú."
             setTextColor(MUTED)
             textSize = 15f
             gravity = Gravity.CENTER
@@ -1006,7 +1426,10 @@ class MainActivity : Activity() {
                 ))
                 container.addView(primaryButton("Usar «$title» como nota de inicio") {
                     setHomeNote(suggested)
-                    openNote(suggested)
+                    mainView = "tree"
+                    treeChain.clear()
+                    treeSelectedOrphan = null
+                    showMain()
                 })
                 container.addView(secondaryButton("No, gracias") {
                     setHomeNote(null)
@@ -1193,7 +1616,9 @@ class MainActivity : Activity() {
                 result.fold(
                     onSuccess = { counts ->
                         val (total, downloaded, deleted, skipped) = counts
-                        if (screen == "main") {
+                        if (screen == "tree") {
+                            showTree()
+                        } else if (screen == "main" || screen == "reader") {
                             refreshList()
                             val path = currentPath
                             if (path != null && readerContainer != null &&
@@ -1202,7 +1627,7 @@ class MainActivity : Activity() {
                                 renderReaderInto(readerContainer!!, path)
                             }
                         }
-                        setStatus(statusLine())
+                        if (screen != "tree") setStatus(statusLine())
                         checkHomeNoteAfterSync()
                         if (!auto || downloaded > 0 || deleted > 0 || skipped > 0) {
                             toast(
@@ -1247,21 +1672,17 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Al desbloquear, abre la nota de inicio configurada (una vez por
-     * sesión, sin pisar una nota restaurada ni lo compartido).
+     * La nota de inicio es la raíz del árbol al desbloquear (como la
+     * initial_note de la PWA); ya no se abre en el lector.
      */
     private fun openHomeNoteIfNeeded() {
-        if (homeOpenedThisSession || currentPath != null) return
+        if (homeOpenedThisSession) return
         homeOpenedThisSession = true
-        val home = homeNotePath() ?: return
-        if (db.summaryByPath(home) != null) {
-            openNote(home)
-        }
-        // Si aún no está en caché, la sincronización de arranque la traerá
-        // y checkHomeNoteAfterSync la abrirá o avisará si ya no existe.
+        // La raíz se resuelve en showTree desde la caché; si aún no está,
+        // la sincronización de arranque la traerá y refrescará el árbol.
     }
 
-    /** Tras sincronizar: abre la nota de inicio o avisa si desapareció. */
+    /** Tras sincronizar: avisa si la nota de inicio desapareció. */
     private fun checkHomeNoteAfterSync() {
         if (homeSyncChecked) return
         homeSyncChecked = true
@@ -1279,8 +1700,8 @@ class MainActivity : Activity() {
                     showMain()
                 }
             }
-        } else if (currentPath == null && screen == "main") {
-            openNote(home)
+        } else if (screen == "tree") {
+            showTree()
         }
     }
 
@@ -1292,8 +1713,9 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(14), dp(18), dp(6))
         }
         box.addView(bodyText(
-            "Nota que se abrirá al desbloquear la app. Se guarda para este " +
-                "repositorio (${config?.fullName ?: ""})."
+            "Nota raíz del árbol al desbloquear la app, como la nota " +
+                "inicial de la PWA. Se guarda para este repositorio " +
+                "(${config?.fullName ?: ""})."
         ))
         val search = field("🔍 Buscar nota…", null)
         box.addView(search)
@@ -1310,7 +1732,8 @@ class MainActivity : Activity() {
                 return TextView(this@MainActivity).apply {
                     text = when {
                         note == null ->
-                            (if (current == null) "✓ " else "") + "Ninguna (lista de notas)"
+                            (if (current == null) "✓ " else "") +
+                                "Ninguna (index o la primera nota)"
                         note.path == current -> "✓ 🏠 ${note.title}\n${note.path}"
                         else -> "${note.title}\n${note.path}"
                     }
@@ -1353,9 +1776,14 @@ class MainActivity : Activity() {
             setHomeNote(chosen?.path)
             dialog.dismiss()
             toast(
-                if (chosen == null) "Sin nota de inicio: se abrirá la lista."
-                else "«${chosen.title}» será tu nota de inicio."
+                if (chosen == null) {
+                    "Sin nota de inicio: la raíz será index o la primera nota."
+                } else {
+                    "«${chosen.title}» será la raíz del árbol."
+                }
             )
+            treeChain.clear()
+            treeSelectedOrphan = null
             showSettings()
         }
     }
@@ -1388,14 +1816,14 @@ class MainActivity : Activity() {
                 "Versión de la app: ${updateManager.currentVersionName}"
         ))
         // Nota inicial, como en la PWA, con buscador.
-        card.addView(formLabel("Nota Inicial (se abre al desbloquear)"))
+        card.addView(formLabel("Nota Inicial (raíz del árbol al desbloquear)"))
         val home = homeNotePath()
         val homeTitle = home?.let { db.summaryByPath(it)?.title }
         card.addView(bodyText(
             when {
                 home != null && homeTitle != null -> "🏠 $homeTitle ($home)"
                 home != null -> "🏠 $home (aún no sincronizada)"
-                homeNoteConfigured() -> "Ninguna: se abre la lista de notas."
+                homeNoteConfigured() -> "Ninguna: la raíz es index o la primera nota."
                 else -> "Sin configurar todavía."
             }
         ))
@@ -1417,11 +1845,12 @@ class MainActivity : Activity() {
         card.addView(secondaryButton("🏠 Elegir nota de inicio…") {
             showHomeNoteChooser()
         })
-        card.addView(formLabel("Dos columnas"))
+        card.addView(formLabel("Dos columnas (lista y búsqueda)"))
         card.addView(bodyText(
-            "Ahora: ${twoColumnModeLabel(twoColumnMode())}. En automático se " +
-                "usan dos columnas desde ${TWO_COLUMN_MIN_WIDTH_DP}dp de ancho " +
-                "(horizontal); puedes forzarlo siempre, también en vertical."
+            "Ahora: ${twoColumnModeLabel(twoColumnMode())}. Solo afecta a la " +
+                "lista: la vista árbol siempre va a dos columnas 50/50. En " +
+                "automático la lista usa dos columnas desde " +
+                "${TWO_COLUMN_MIN_WIDTH_DP}dp de ancho (horizontal)."
         ))
         card.addView(secondaryButton("▦ Dos columnas: ${twoColumnModeLabel(twoColumnMode())}") {
             showTwoColumnChooser()
@@ -1657,7 +2086,11 @@ class MainActivity : Activity() {
 
     private val noteHistory = mutableListOf<String>()
 
-    /** Abre una nota: en la columna derecha si hay dos, o a pantalla completa. */
+    /**
+     * Abre una nota en el lector: dentro del lector si ya estamos ahí, en la
+     * columna derecha de la lista si hay dos, o a pantalla completa desde
+     * el árbol (atrás regresa al árbol en el mismo estado).
+     */
     private fun openNote(path: String, pushHistory: Boolean = true) {
         if (db.summaryByPath(path) == null) {
             toast("Nota no encontrada en la caché: $path")
@@ -1665,12 +2098,17 @@ class MainActivity : Activity() {
         }
         if (pushHistory && noteHistory.lastOrNull() != path) noteHistory.add(path)
         currentPath = path
-        if (screen == "main" && isTwoColumn() && readerContainer != null) {
-            renderReaderInto(readerContainer!!, path)
-            notesAdapter?.notifyDataSetChanged()
-            scrollListTo(path)
-        } else {
-            showMain()
+        when {
+            screen == "reader" && readerContainer != null ->
+                renderReaderInto(readerContainer!!, path)
+            mainView == "list" && screen == "main" && isTwoColumn() &&
+                readerContainer != null -> {
+                renderReaderInto(readerContainer!!, path)
+                notesAdapter?.notifyDataSetChanged()
+                scrollListTo(path)
+            }
+            mainView == "list" -> showMain()
+            else -> showReader(path)
         }
     }
 
@@ -1711,7 +2149,9 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
-        if (!isTwoColumn()) mainRow.addView(iconButton("←", "Volver") { goBack() })
+        if (screen == "reader" || !isTwoColumn()) {
+            mainRow.addView(iconButton("←", "Volver") { goBack() })
+        }
         mainRow.addView(TextView(this).apply {
             text = "📝 ${note.title}" + if (isHome) "  🏠" else ""
             setTextColor(Color.WHITE)
@@ -1803,7 +2243,10 @@ class MainActivity : Activity() {
             for (tag in note.tags.take(8)) {
                 row.addView(tagFilterChip("#$tag", selectedTag == tag) {
                     selectedTag = if (selectedTag == tag) null else tag
-                    if (isTwoColumn()) refreshList() else {
+                    if (mainView == "list" && isTwoColumn() && screen == "main") {
+                        refreshList()
+                    } else {
+                        mainView = "list"
                         currentPath = null
                         noteHistory.clear()
                         showMain()
@@ -1825,7 +2268,9 @@ class MainActivity : Activity() {
             if (isHome) "🏠 Nota de inicio" else "🏠 Usar como nota de inicio"
         ) {
             setHomeNote(path)
-            toast("«${note.title}» será tu nota de inicio.")
+            treeChain.clear()
+            treeSelectedOrphan = null
+            toast("«${note.title}» será la raíz del árbol.")
             renderReaderInto(container, path)
             notesAdapter?.notifyDataSetChanged()
         })
@@ -1936,12 +2381,17 @@ class MainActivity : Activity() {
                 noteHistory.removeAt(noteHistory.lastIndex)
                 openNote(noteHistory.last(), pushHistory = false)
             }
-            currentPath != null && !isTwoColumn() -> {
+            screen == "reader" -> {
                 noteHistory.clear()
                 currentPath = null
                 showMain()
             }
-            currentPath != null && isTwoColumn() -> {
+            currentPath != null && mainView == "list" && !isTwoColumn() -> {
+                noteHistory.clear()
+                currentPath = null
+                showMain()
+            }
+            currentPath != null && mainView == "list" && isTwoColumn() -> {
                 noteHistory.clear()
                 currentPath = null
                 if (screen == "main" && readerContainer != null) {
@@ -1953,13 +2403,32 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Atrás en el árbol: primero la huérfana, luego recorta la cadena. */
+    private fun treeBack(): Boolean = when {
+        treeSelectedOrphan != null -> {
+            treeSelectedOrphan = null
+            showTree()
+            true
+        }
+        treeChain.size > 1 -> {
+            treeChain.removeAt(treeChain.lastIndex)
+            showTree()
+            true
+        }
+        else -> false
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (screen == "editor") {
             confirmLeaveEditor { leaveEditorToReader() }
         } else if (screen == "new") {
             showMain()
-        } else if (screen == "main" && (noteHistory.isNotEmpty() || currentPath != null)) {
+        } else if (screen == "tree") {
+            if (!treeBack()) super.onBackPressed()
+        } else if ((screen == "main" || screen == "reader") &&
+            (noteHistory.isNotEmpty() || currentPath != null)
+        ) {
             goBack()
         } else if (screen == "settings" || screen == "share") {
             if (token != null) showMain() else super.onBackPressed()
@@ -2849,6 +3318,10 @@ class MainActivity : Activity() {
         if (path != null && db.summaryByPath(path) != null) {
             if (noteHistory.lastOrNull() != path) noteHistory.add(path)
             currentPath = path
+            if (mainView == "tree") {
+                showReader(path)
+                return
+            }
         }
         showMain()
     }
@@ -3082,6 +3555,8 @@ class MainActivity : Activity() {
                         db.deletePath(note.path)
                         clearDraft(note.path)
                         noteHistory.removeAll { it == note.path }
+                        treeChain.removeAll { it == note.path }
+                        if (treeSelectedOrphan == note.path) treeSelectedOrphan = null
                         if (homeNotePath() == note.path) setHomeNote(null)
                         if (currentPath == note.path) currentPath = null
                         toast("Nota eliminada correctamente")
@@ -3489,7 +3964,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.3.2"
+        private const val APP_VERSION = "0.4.0"
         private const val HEADER_HEIGHT_DP = 64
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -3519,6 +3994,9 @@ class MainActivity : Activity() {
         private const val KEY_CURRENT_PATH = "current_path"
         private const val KEY_SEARCH_QUERY = "search_query"
         private const val KEY_HISTORY = "note_history"
+        private const val KEY_TREE_CHAIN = "tree_chain"
+        private const val KEY_TREE_ORPHAN = "tree_orphan"
+        private const val KEY_MAIN_VIEW = "main_view"
         private const val MODE_AUTO = "auto"
         private const val MODE_ALWAYS = "always"
         private const val MODE_NEVER = "never"

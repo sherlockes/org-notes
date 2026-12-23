@@ -12,14 +12,12 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.3.2): lectura, edición y captura**, con la misma apariencia
-que la PWA de notas, formato en dos columnas, nota de inicio configurable
-y autoactualización desde este repositorio. La v0.3.2 corrige la pantalla
-sin notas de la v0.3.0/0.3.1 (la navbar se medía a pantalla completa y
-quedaba centrada, ocultando buscador y lista) con una estructura de
-pantalla de cabecera de altura fija anclada arriba, y muestra la versión
-en la línea de estado. También hay estado vacío con botón de sincronizar
-cuando no hay notas que mostrar.
+**Fase 2 (v0.4.0): lectura, edición y captura**, con la misma apariencia
+que la PWA de notas y autoactualización desde este repositorio. La
+pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
+la lista/búsqueda accesible desde el menú. La estructura de pantalla es
+de cabecera de altura fija anclada arriba (corrección de la pantalla sin
+notas de la v0.3.0/0.3.1) y la versión se muestra en la línea de estado.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,
@@ -28,12 +26,23 @@ cuando no hay notas que mostrar.
   cambiado; los borrados en remoto desaparecen de la caché local.
 - Caché local SQLite: lista de notas, búsqueda por título/etiquetas/
   contenido y lectura **offline**.
-- **Dos columnas** como en la PWA: buscador y lista a la izquierda y la
-  nota abierta a la derecha, navegando entre notas por sus enlaces y
-  backlinks sin cambiar de pantalla; el botón atrás recorre el historial
-  de notas visitadas. En automático se activa desde ~600dp de ancho (el
-  móvil en horizontal); en Ajustes → «Dos columnas» se puede forzar
-  siempre (también en vertical) o nunca.
+- **Vista árbol 50/50** como la móvil de la PWA, pantalla principal tras
+  desbloquear: a la izquierda la cadena de navegación desde la raíz
+  (tarjetas con ↓ entre ellas, activa con borde azul) y abajo, pegadas al
+  fondo, las notas **huérfanas** (sin enlaces entrantes, borde
+  discontinuo y badge «n →»); a la derecha los enlaces salientes de la
+  nota activa («título →»). Tocar un enlace lo añade a la cadena y carga
+  sus salientes; tocar una tarjeta de la cadena vuelve a ese nivel;
+  tocar una huérfana muestra sus enlaces. Para **abrir una nota** en el
+  lector: botón **↗** de su tarjeta (o pulsación larga en tarjeta o
+  enlace); al volver se regresa al árbol en el mismo estado. El botón
+  atrás recorta primero la cadena. Todo desde la caché local, offline.
+- **Lista y búsqueda** (menú ☰ → «📝 Lista y búsqueda»): buscador y
+  lista a la izquierda y la nota abierta a la derecha en dos columnas,
+  navegando por enlaces y backlinks; el botón atrás recorre el
+  historial. En automático se activa desde ~600dp de ancho (el móvil en
+  horizontal); en Ajustes → «Dos columnas» se puede forzar siempre
+  (también en vertical) o nunca. El árbol siempre va 50/50.
 - Lector nativo de Org: encabezados, negrita/cursiva/código, listas y
   checkboxes, bloques `#+BEGIN_SRC`/`QUOTE`, tablas, enlaces
   `[[id:…]]`/`[[file:…]]` clicables entre notas, enlaces web al navegador
@@ -47,18 +56,20 @@ cuando no hay notas que mostrar.
 - Si algo falla, Ajustes → «Último error» muestra el último cierre o
   error recuperado con botón para copiarlo y poder diagnosticarlo.
 - **Apariencia como la PWA de notas**: navbar 🧠 Notas con enlaces
-  📝 Notas / 🕸️ Grafo (próximamente) / ⚙️ Configuración y chip de
+  🌳 Árbol / 📝 Lista / 🕸️ Grafo (próximamente) / ⚙️ Configuración y chip de
   usuario que sincroniza, tarjetas de nota con ruta y etiquetas y pie
   Ver/Editar, barra de etiquetas con conteos, barra de nota con ✏️ y
   cajón de detalles ℹ️ (fecha, ID, etiquetas, eliminar), panel de
   backlinks, y editor con la misma barra de herramientas (encabezados,
   B/I/código, TOC, bloque de código, tarea, enlace web y enlace a nota).
-- **Nota de inicio**: en Ajustes → «Nota Inicial» se elige con buscador
-  cualquier nota sincronizada (o «Ninguna»); se guarda por repositorio y
-  se abre al desbloquear. También desde el cajón ℹ️ de una nota con
-  «🏠 Usar como nota de inicio». Si existe una nota `index`/`inicio`/
-  `home`, la app la sugiere sin imponerla. Si la nota de inicio
-  desaparece del repo, avisa una vez y vuelve a la lista.
+- **Nota de inicio**: es la **raíz del árbol** al desbloquear, como la
+  nota inicial de la PWA. En Ajustes → «Nota Inicial» se elige con
+  buscador cualquier nota sincronizada (o «Ninguna»); se guarda por
+  repositorio. También desde el cajón ℹ️ de una nota con «🏠 Usar como
+  nota de inicio». Sin configurar, la raíz es la nota
+  `index`/`_index`/`inicio`/`home` si existe, o la primera nota. Si la
+  nota de inicio desaparece del repo, avisa una vez y la raíz vuelve a
+  resolverse sola.
 - **Edición completa contra GitHub** (ver abajo): editar, crear y borrar
   notas con gestión de conflictos y borradores locales.
 
@@ -112,10 +123,11 @@ cuando no hay notas que mostrar.
    - **Crear repo nuevo:** nombre y token con permiso para crear
      repositorios; la app lo crea privado y lo inicializa como Org-Roam.
 3. Confirma con huella o PIN: el token queda cifrado en el dispositivo.
-4. La app sincroniza y ya puedes leer, buscar y **editar** tus notas.
-   Elige tu nota de inicio en Ajustes si quieres que una nota concreta
-   se abra al desbloquear. Comparte enlaces a Org Notes para
-   capturarlos en `borrador.org`.
+4. La app sincroniza y abre la **vista árbol** desde tu nota raíz
+   (`index` o la nota de inicio que elijas en Ajustes): navega por los
+   enlaces de la derecha y abre notas con ↗. La lista y el buscador
+   están en el menú ☰. Comparte enlaces a Org Notes para capturarlos en
+   `borrador.org`.
 
 ### El token de GitHub, paso a paso (para novatos)
 
