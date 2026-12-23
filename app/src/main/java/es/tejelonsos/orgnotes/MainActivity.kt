@@ -106,9 +106,117 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------- pantallas
 
+    /** Cabecera estilo PWA: 🧠 Org Notes, chip de usuario/repo y menú ☰. */
+    private fun appHeader(showMenu: Boolean = true): LinearLayout {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(SURFACE)
+            setPadding(dp(16), dp(10), dp(10), dp(10))
+        }
+        header.addView(TextView(this).apply {
+            text = "🧠 Org Notes"
+            setTextColor(Color.WHITE)
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        val chipLabel = config?.owner?.takeIf { it.isNotBlank() }
+            ?.let { "👤 $it" } ?: "👤 GitHub"
+        header.addView(TextView(this).apply {
+            text = chipLabel
+            setTextColor(ACCENT)
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            background = pillDrawable(Color.argb(38, 56, 189, 248), Color.argb(77, 56, 189, 248))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setOnClickListener { if (token != null) syncNotes(auto = false) }
+        })
+        if (showMenu) {
+            header.addView(iconButton("☰", "Menú") { showAppMenu() })
+        }
+        return header
+    }
+
+    private fun showAppMenu() {
+        val options = arrayOf(
+            "📝 Notas", "⟳ Sincronizar", "⚙️ Ajustes", "⬇ Buscar actualización"
+        )
+        styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("🧠 Org Notes")
+                .setItems(options) { _, which ->
+                    when (which) {
+                        0 -> if (token != null) showMain() else showLockScreen(autoPrompt = false)
+                        1 -> if (token != null) { showMain(); syncNotes(auto = false) }
+                            else toast("Desbloquea primero con tu huella.")
+                        2 -> showSettings()
+                        3 -> updateManager.checkForUpdate(manual = true)
+                    }
+                }
+        )
+    }
+
+    /** Pantalla con cabecera PWA fija y contenido desplazable debajo. */
+    private fun setScreen(content: LinearLayout, showMenu: Boolean = true) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+        }
+        root.addView(appHeader(showMenu))
+        root.addView(
+            ScrollView(this).apply {
+                setBackgroundColor(BG)
+                addView(content)
+            },
+            LinearLayout.LayoutParams(MATCH, 0, 1f)
+        )
+        applySystemBarInsets(root)
+        setContentView(root)
+    }
+
+    private fun styledDialog(builder: AlertDialog.Builder): AlertDialog {
+        val dialog = builder.create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(
+            GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(SURFACE)
+                setStroke(dp(1), BORDER)
+            }
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(ACCENT)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(SECONDARY)
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(SECONDARY)
+        return dialog
+    }
+
+    private fun chip(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(Color.parseColor("#d8b4fe"))
+        textSize = 12f
+        maxLines = 1
+        background = pillDrawable(
+            Color.argb(31, 168, 85, 247), Color.argb(77, 168, 85, 247)
+        )
+        setPadding(dp(8), dp(3), dp(8), dp(3))
+        layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            rightMargin = dp(6)
+            bottomMargin = dp(4)
+        }
+    }
+
+    private fun tagsRow(tags: List<String>): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            tags.take(4).forEach { addView(chip(it)) }
+            if (tags.size > 4) addView(chip("+${tags.size - 4}"))
+        }
+
     private fun showLockScreen(autoPrompt: Boolean) {
         val layout = verticalLayout()
-        layout.addView(titleText("🌿 Org Notes"))
+        layout.addView(titleText("Desbloquear"))
         layout.addView(bodyText(
             "Repositorio: ${config?.fullName ?: ""}" +
                 (config?.folder?.takeIf { it.isNotBlank() }?.let { " · carpeta $it" } ?: "") +
@@ -116,11 +224,7 @@ class MainActivity : Activity() {
         ))
         layout.addView(primaryButton("Desbloquear") { unlock() })
         layout.addView(secondaryButton("Cambiar configuración") { showSetupForm(null) })
-        applySystemBarInsets(layout)
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
-            addView(layout)
-        })
+        setScreen(layout)
         if (autoPrompt) layout.post { unlock() }
     }
 
@@ -165,7 +269,7 @@ class MainActivity : Activity() {
     private fun showSetupForm(message: String?) {
         var createMode = false
         val layout = verticalLayout()
-        layout.addView(titleText("🌿 Org Notes"))
+        layout.addView(titleText("Configurar repositorio"))
         layout.addView(bodyText(
             "Cliente nativo de tu repositorio Org-Roam en GitHub, sin servidor " +
                 "intermedio. El token se guarda cifrado y solo se descifra con " +
@@ -218,14 +322,16 @@ class MainActivity : Activity() {
             showTokenHelp(createMode)
         })
 
-        val progress = ProgressBar(this).apply { visibility = View.GONE }
+        val progress = ProgressBar(this).apply { visibility = View.GONE; indeterminateTintList = android.content.res.ColorStateList.valueOf(ACCENT) }
         layout.addView(progress)
 
         fun refreshTabs() {
             connectBox.visibility = if (createMode) View.GONE else View.VISIBLE
             createBox.visibility = if (createMode) View.VISIBLE else View.GONE
-            connectTab.setBackgroundColor(if (createMode) SURFACE else ACCENT_DARK)
-            createTab.setBackgroundColor(if (createMode) ACCENT_DARK else SURFACE)
+            connectTab.background = tabDrawable(selected = !createMode)
+            createTab.background = tabDrawable(selected = createMode)
+            connectTab.setTextColor(if (createMode) SECONDARY else ACCENT)
+            createTab.setTextColor(if (createMode) ACCENT else SECONDARY)
         }
         connectTab.setOnClickListener { createMode = false; refreshTabs() }
         createTab.setOnClickListener { createMode = true; refreshTabs() }
@@ -280,11 +386,7 @@ class MainActivity : Activity() {
             })
         }
 
-        applySystemBarInsets(layout)
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
-            addView(layout)
-        })
+        setScreen(layout)
     }
 
     private fun showTokenHelp(createMode: Boolean) {
@@ -325,7 +427,7 @@ class MainActivity : Activity() {
                     "sustitúyelo en Ajustes."
             )
         }
-        AlertDialog.Builder(this)
+        styledDialog(AlertDialog.Builder(this)
             .setTitle("Cómo conseguir el token")
             .setMessage(steps.toString())
             .setPositiveButton("Abrir GitHub") { _, _ ->
@@ -338,8 +440,7 @@ class MainActivity : Activity() {
                     )
                 }.onFailure { toast("No se pudo abrir el navegador.") }
             }
-            .setNegativeButton("Cerrar", null)
-            .show()
+            .setNegativeButton("Cerrar", null))
     }
 
     private fun initRepo(api: GitHubApi, owner: String, repo: String, folder: String) {
@@ -402,27 +503,27 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
-            setPadding(dp(16), dp(12), dp(16), dp(8))
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        header.addView(titleText("🌿 Org Notes").apply {
-            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        })
-        header.addView(iconButton("⟳", "Sincronizar") { syncNotes(auto = false) })
-        header.addView(iconButton("⚙", "Ajustes") { showSettings() })
-        root.addView(header)
+        root.addView(appHeader())
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+        }
+        root.addView(content)
 
         statusText = bodyText(statusLine())
-        root.addView(statusText)
+        content.addView(statusText)
 
-        searchField = field("Buscar por título, etiqueta o contenido…", null).apply {
+        searchField = field("🔍 Buscar por título, etiqueta o contenido…", null).apply {
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) = refreshList()
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        root.addView(searchField)
+        content.addView(searchField)
 
         notesList = ListView(this).apply {
             divider = null
@@ -430,7 +531,7 @@ class MainActivity : Activity() {
                 displayedNotes.getOrNull(position)?.let { showNote(it.path) }
             }
         }
-        root.addView(notesList, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        content.addView(notesList, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         applySystemBarInsets(root)
         setContentView(root)
@@ -460,34 +561,40 @@ class MainActivity : Activity() {
         override fun getItemId(position: Int): Long = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val note = notes[position]
-            val box = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(10), dp(14), dp(10))
+            val card = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(12), dp(12), dp(12))
                 background = roundedSurface()
                 layoutParams = ViewGroup.MarginLayoutParams(MATCH, WRAP).apply {
                     bottomMargin = dp(8)
                 }
             }
-            box.removeAllViews()
-            box.addView(TextView(this@MainActivity).apply {
+            val texts = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            }
+            texts.addView(TextView(this@MainActivity).apply {
                 text = note.title
                 setTextColor(TEXT)
                 textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, 0, 0, dp(4))
             })
-            val meta = buildString {
-                if (note.tags.isNotEmpty()) {
-                    append(note.tags.joinToString(" ") { ":$it:" })
-                    append("  ·  ")
-                }
-                append(note.path)
-            }
-            box.addView(TextView(this@MainActivity).apply {
-                text = meta
+            if (note.tags.isNotEmpty()) texts.addView(tagsRow(note.tags))
+            texts.addView(TextView(this@MainActivity).apply {
+                text = note.path
                 setTextColor(MUTED)
                 textSize = 13f
             })
-            return box
+            card.addView(texts)
+            card.addView(TextView(this@MainActivity).apply {
+                text = "→"
+                setTextColor(ACCENT)
+                textSize = 20f
+                setPadding(dp(8), 0, dp(2), 0)
+            })
+            return card
         }
     }
 
@@ -573,7 +680,7 @@ class MainActivity : Activity() {
                 "Notas en caché: ${db.allNotes().size}\n" +
                 "Versión de la app: ${updateManager.currentVersionName}"
         ))
-        layout.addView(primaryButton("Sincronizar ahora") {
+        layout.addView(primaryButton("⟳ Sincronizar ahora") {
             showMain()
             syncNotes(auto = false)
         })
@@ -582,7 +689,7 @@ class MainActivity : Activity() {
             updateManager.checkForUpdate(manual = true)
         })
         layout.addView(secondaryButton("Borrar credenciales y caché") {
-            AlertDialog.Builder(this)
+            styledDialog(AlertDialog.Builder(this)
                 .setTitle("Borrar credenciales y caché")
                 .setMessage(
                     "Se eliminarán el token guardado y las notas en caché de " +
@@ -595,15 +702,10 @@ class MainActivity : Activity() {
                     token = null
                     showSetupForm(null)
                 }
-                .setNegativeButton("Cancelar", null)
-                .show()
+                .setNegativeButton("Cancelar", null))
         })
-        layout.addView(secondaryButton("Volver a las notas") { showMain() })
-        applySystemBarInsets(layout)
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
-            addView(layout)
-        })
+        layout.addView(secondaryButton("← Volver a las notas") { showMain() })
+        setScreen(layout)
     }
 
     // ------------------------------------------------------ captura compartida
@@ -708,7 +810,7 @@ class MainActivity : Activity() {
         val layout = verticalLayout()
         layout.addView(titleText("Guardar en borrador"))
         if (working) {
-            layout.addView(ProgressBar(this))
+            layout.addView(ProgressBar(this).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(ACCENT) })
             layout.addView(bodyText("Guardando en GitHub…"))
         }
         if (error != null) layout.addView(errorText(error))
@@ -729,11 +831,7 @@ class MainActivity : Activity() {
                 showMain()
             })
         }
-        applySystemBarInsets(layout)
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
-            addView(layout)
-        })
+        setScreen(layout)
     }
 
     // ---------------------------------------------------------------- lector
@@ -748,7 +846,10 @@ class MainActivity : Activity() {
         }
         if (pushHistory && noteHistory.lastOrNull() != path) noteHistory.add(path)
         val layout = verticalLayout()
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         header.addView(iconButton("←", "Volver") { goBack() })
         header.addView(TextView(this).apply {
             text = note.title
@@ -758,27 +859,23 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         })
         layout.addView(header)
-        val meta = buildString {
-            if (note.tags.isNotEmpty()) {
-                append(note.tags.joinToString(" ") { ":$it:" })
-                append("  ·  ")
-            }
-            append(note.path)
-        }
-        layout.addView(bodyText(meta))
+        if (note.tags.isNotEmpty()) layout.addView(tagsRow(note.tags))
+        layout.addView(bodyText(note.path))
         layout.addView(TextView(this).apply {
             text = renderOrg(note)
-            setTextColor(TEXT)
+            setTextColor(Color.parseColor("#e2e8f0"))
             textSize = 16f
-            setLineSpacing(0f, 1.25f)
+            setLineSpacing(0f, 1.35f)
             movementMethod = LinkMovementMethod.getInstance()
             highlightColor = Color.TRANSPARENT
+            background = roundedSurface()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         })
         val backlinks = db.backlinks(note)
         if (backlinks.isNotEmpty()) {
             layout.addView(TextView(this).apply {
                 text = "Backlinks"
-                setTextColor(ACCENT)
+                setTextColor(ROAM_LIGHT)
                 textSize = 18f
                 setTypeface(typeface, Typeface.BOLD)
                 setPadding(0, dp(20), 0, dp(6))
@@ -789,11 +886,7 @@ class MainActivity : Activity() {
                 })
             }
         }
-        applySystemBarInsets(layout)
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
-            addView(layout)
-        })
+        setScreen(layout)
     }
 
     private fun goBack() {
@@ -865,7 +958,14 @@ class MainActivity : Activity() {
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                             out.setSpan(
-                                ForegroundColorSpan(ACCENT), start, out.length,
+                                ForegroundColorSpan(
+                                    when (level) {
+                                        1 -> ACCENT
+                                        2 -> Color.parseColor("#93c5fd")
+                                        3 -> SECONDARY
+                                        else -> MUTED
+                                    }
+                                ), start, out.length,
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }
@@ -902,7 +1002,7 @@ class MainActivity : Activity() {
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         out.setSpan(
-            BackgroundColorSpan(SURFACE), start, out.length,
+            BackgroundColorSpan(CODE_BG), start, out.length,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         out.setSpan(
@@ -932,14 +1032,24 @@ class MainActivity : Activity() {
                         }
                     }
                     out.setSpan(span, start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val isRoam = target.startsWith("id:") || target.startsWith("file:")
                     out.setSpan(
-                        ForegroundColorSpan(ACCENT), start, out.length,
+                        ForegroundColorSpan(
+                            if (isRoam) Color.parseColor("#d8b4fe") else ACCENT
+                        ), start, out.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
-                    out.setSpan(
-                        UnderlineSpan(), start, out.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
+                    if (isRoam) {
+                        out.setSpan(
+                            BackgroundColorSpan(Color.argb(31, 168, 85, 247)),
+                            start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    } else {
+                        out.setSpan(
+                            UnderlineSpan(), start, out.length,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
                 }
                 token.startsWith("*") -> {
                     out.append(token.trim('*'))
@@ -958,11 +1068,15 @@ class MainActivity : Activity() {
                 token.startsWith("~") || token.startsWith("=") -> {
                     out.append(token.trim('~', '='))
                     out.setSpan(
+                        ForegroundColorSpan(Color.parseColor("#f472b6")),
+                        start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    out.setSpan(
                         TypefaceSpan("monospace"), start, out.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                     out.setSpan(
-                        BackgroundColorSpan(SURFACE), start, out.length,
+                        BackgroundColorSpan(CODE_BG), start, out.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                 }
@@ -1109,7 +1223,7 @@ class MainActivity : Activity() {
 
     private fun bodyText(text: String): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(MUTED)
+        setTextColor(SECONDARY)
         textSize = 15f
         setPadding(0, dp(4), 0, dp(10))
     }
@@ -1134,8 +1248,12 @@ class MainActivity : Activity() {
                 if (password) InputType.TYPE_TEXT_VARIATION_PASSWORD
                 else InputType.TYPE_TEXT_VARIATION_NORMAL
             if (password) transformationMethod = PasswordTransformationMethod.getInstance()
-            background = roundedSurface()
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(SURFACE)
+                setStroke(dp(1), BORDER)
+            }
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
                 bottomMargin = dp(10)
             }
@@ -1144,13 +1262,12 @@ class MainActivity : Activity() {
     private fun primaryButton(text: String, onClick: () -> Unit): Button =
         Button(this).apply {
             this.text = text
-            setTextColor(Color.parseColor("#052e16"))
+            setTextColor(ACCENT)
             textSize = 16f
             setTypeface(typeface, Typeface.BOLD)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(ACCENT)
-            }
+            background = pillDrawable(
+                Color.argb(38, 56, 189, 248), Color.argb(89, 56, 189, 248)
+            )
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
                 topMargin = dp(8)
                 bottomMargin = dp(8)
@@ -1161,9 +1278,9 @@ class MainActivity : Activity() {
     private fun secondaryButton(text: String, onClick: () -> Unit): Button =
         Button(this).apply {
             this.text = text
-            setTextColor(TEXT)
+            setTextColor(SECONDARY)
             textSize = 15f
-            background = roundedSurface()
+            background = pillDrawable(SURFACE, BORDER)
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
                 topMargin = dp(6)
                 bottomMargin = dp(6)
@@ -1183,9 +1300,13 @@ class MainActivity : Activity() {
         Button(this).apply {
             this.text = text
             contentDescription = description
-            setTextColor(ACCENT)
+            setTextColor(TEXT)
             textSize = 20f
-            background = null
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1), BORDER)
+            }
             minWidth = dp(48)
             minHeight = dp(48)
             setOnClickListener { onClick() }
@@ -1194,16 +1315,41 @@ class MainActivity : Activity() {
     private fun roundedSurface(): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(12).toFloat()
         setColor(SURFACE)
+        setStroke(dp(1), BORDER)
     }
+
+    private fun pillDrawable(fill: Int, stroke: Int): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat()
+            setColor(fill)
+            setStroke(dp(1), stroke)
+        }
+
+    private fun tabDrawable(selected: Boolean): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat()
+            setColor(
+                if (selected) Color.argb(38, 56, 189, 248) else SURFACE
+            )
+            setStroke(
+                dp(1),
+                if (selected) Color.argb(89, 56, 189, 248) else BORDER
+            )
+        }
 
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-        private val BG = Color.parseColor("#0f172a")
+        // Paleta de la PWA de notas (style.css / org.css).
+        private val BG = Color.parseColor("#0b1120")
         private val SURFACE = Color.parseColor("#1e293b")
-        private val ACCENT = Color.parseColor("#4ade80")
-        private val ACCENT_DARK = Color.parseColor("#166534")
-        private val TEXT = Color.parseColor("#f1f5f9")
+        private val BORDER = Color.parseColor("#334155")
+        private val CODE_BG = Color.parseColor("#0b1120")
+        private val ACCENT = Color.parseColor("#38bdf8")
+        private val ROAM = Color.parseColor("#a855f7")
+        private val ROAM_LIGHT = Color.parseColor("#c084fc")
+        private val TEXT = Color.parseColor("#f8fafc")
+        private val SECONDARY = Color.parseColor("#cbd5e1")
         private val MUTED = Color.parseColor("#94a3b8")
         private val ERROR = Color.parseColor("#f87171")
         private val URL_REGEX = Regex("""https?://[^\s]+""")

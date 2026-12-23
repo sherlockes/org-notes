@@ -1,4 +1,4 @@
-# 🌿 Org Notes
+# 🧠 Org Notes
 
 Aplicación Android **nativa** para trabajar con un repositorio
 [Org-Roam](https://www.orgroam.com/) alojado en GitHub, **sin servidor
@@ -12,7 +12,8 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 1 (v0.1.1): lectura, sincronización y captura.**
+**Fase 1 (v0.2.0): lectura, sincronización y captura**, con la identidad
+visual de la PWA de notas y autoactualización desde este repositorio.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,
@@ -28,8 +29,9 @@ huella y estás dentro de tus notas.
 - Captura al compartir: desde cualquier app, «Compartir → Org Notes»
   añade el enlace o texto a `borrador.org` como
   `[[url][título]]`, sin duplicar la URL.
-- Autoactualización desde las Releases de este repositorio (verificación
-  SHA-256 con el `digest` del asset cuando existe).
+- Autoactualización desde este repositorio público: la app comprueba
+  `version.json` al abrir, descarga el APK de `releases/org-notes.apk`,
+  verifica su SHA-256 y lo instala conservando datos y credenciales.
 
 ### Plan por fases
 
@@ -42,7 +44,9 @@ huella y estás dentro de tus notas.
 
 ## Uso
 
-1. Instala el APK (desde las Releases de este repo).
+1. Instala el APK (`releases/org-notes.apk` de este repo). A partir de
+   la v0.2.0 la app se actualiza sola; las v0.1.x buscaban en GitHub
+   Releases, así que la 0.2.0 hay que instalarla a mano una vez.
 2. En la primera ejecución elige:
    - **Conectar repo:** propietario, repositorio, rama (por defecto
      `main`), carpeta opcional dentro del repo y tu token de GitHub.
@@ -171,18 +175,50 @@ release queda sin firmar:
 Sin dependencias de terceros: solo el framework de Android (Kotlin, sin
 AndroidX). minSdk 30 (Android 11+), targetSdk 35.
 
-## GitHub Actions y releases
+## Autoactualización y publicación de versiones
+
+La app se actualiza sola, sin servidor: al abrir (y manualmente en
+Ajustes → «Buscar actualización») comprueba
+`https://raw.githubusercontent.com/sherlockes/org-notes/main/version.json`.
+Si el `versionCode` publicado es mayor que el instalado, ofrece
+actualizar con las novedades, descarga el APK, verifica su SHA-256 y lo
+instala con `PackageInstaller` conservando datos y credenciales (Android
+pide una única confirmación, y la primera vez el permiso de instalar
+aplicaciones desconocidas para Org Notes).
+
+Contrato de `version.json` (en la raíz del repo):
+
+```json
+{
+  "versionCode": 3,
+  "versionName": "0.2.0",
+  "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
+  "sha256": "<hex del APK>",
+  "notes": "Novedades de esta versión"
+}
+```
+
+Para publicar una versión nueva:
+
+1. Sube `versionCode`/`versionName` en `app/build.gradle.kts` y compila
+   el APK firmado con la misma clave de siempre.
+2. Copia el APK a `releases/org-notes.apk` en el repo.
+3. Actualiza `version.json` con el nuevo `versionCode`, `versionName`,
+   el `sha256` del APK (`sha256sum releases/org-notes.apk`) y las
+   novedades en `notes`.
+4. Commit y push a `main`. Las apps instaladas (v0.2.0+) detectarán la
+   actualización al abrirse.
+
+Nota: las v0.1.x buscaban actualizaciones en GitHub Releases y no
+encontrarán la 0.2.0; quien las tenga debe instalar la 0.2.0 a mano una
+vez, y desde ahí la autoactualización funciona como se describe arriba.
+
+## GitHub Actions
 
 El workflow `.github/workflows/build.yml` compila la app en cada push a
 `main` con JDK 17 y Gradle 8.9 y sube el APK como artefacto. Si existen
 los secrets de firma (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
 `KEY_PASSWORD`) compila **release firmado**; si no, **debug**.
-
-Para publicar una versión que la app detecte como actualización: crea una
-Release con etiqueta `vX.Y.Z` y adjunta el APK firmado. La app consulta la
-última release de `sherlockes/org-notes`, compara la versión, descarga el
-APK, verifica su SHA-256 si GitHub publica el `digest` del asset y lo
-instala conservando datos y credenciales (Android pide una confirmación).
 
 Guarda el keystore y sus contraseñas en un sitio seguro: **sin esa clave
 no se pueden publicar actualizaciones** que Android acepte sobre la app ya

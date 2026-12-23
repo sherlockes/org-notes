@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.Settings
 import android.widget.LinearLayout
@@ -19,28 +21,29 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Autoactualización de Org Notes desde las releases de GitHub.
+ * Autoactualización de Org Notes desde el propio repositorio público,
+ * sin servidor intermedio.
  *
- * Sin autenticación: GET https://api.github.com/repos/sherlockes/org-notes/releases/latest
- * Se compara semánticamente el `tag_name` (vX.Y.Z o X.Y.Z) con la versión
- * instalada y, si hay una mayor, se descarga el asset .apk de la release
- * verificando su SHA-256 cuando GitHub publica el `digest` del asset.
+ * La app comprueba al abrir (y manualmente desde Ajustes)
+ * https://raw.githubusercontent.com/sherlockes/org-notes/main/version.json
+ * con el contrato:
+ * {"versionCode":int,"versionName":str,
+ *  "apk":"https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
+ *  "sha256":hex,"notes":str}
  *
- * Solo se aceptan URLs HTTPS de github.com, api.github.com,
- * objects.githubusercontent.com o *.githubusercontent.com, también en las
- * redirecciones de la descarga (GitHub redirige el APK a
- * objects.githubusercontent.com o release-assets.githubusercontent.com).
- *
- * La instalación se hace con PackageInstaller; Android pedirá una única
- * confirmación al usuario. Al ser el mismo paquete y la misma firma, se
- * conservan los datos de la app.
+ * Si versionCode es mayor que el instalado, se ofrece actualizar: descarga
+ * con progreso, verificación SHA-256 obligatoria e instalación con
+ * PackageInstaller (Android pedirá una única confirmación). Al ser el
+ * mismo paquete y la misma firma, se conservan datos y credenciales.
+ * Solo se aceptan URLs HTTPS de hosts de GitHub, también en redirecciones.
  */
 class UpdateManager(private val activity: Activity) {
 
     private data class RemoteVersion(
+        val versionCode: Int,
         val versionName: String,
-        val apkUrl: String?,
-        val sha256: String?,
+        val apkUrl: String,
+        val sha256: String,
         val notes: String?
     )
 
@@ -60,10 +63,18 @@ class UpdateManager(private val activity: Activity) {
             "?"
         }
 
+    val currentVersionCode: Int
+        get() = try {
+            activity.packageManager
+                .getPackageInfo(activity.packageName, 0).longVersionCode.toInt()
+        } catch (e: Exception) {
+            0
+        }
+
     /**
      * Comprueba si hay versión nueva en segundo plano.
      * [manual] = el usuario pulsó «Buscar actualización»: se avisa también si
-     * ya está al día o si falla (incluido el 404 de «aún no hay releases»), y
+     * ya está al día o si falla (incluido el 404 si aún no hay version.json), y
      * se ignora la versión antes rechazada. En automático, los errores son
      * silenciosos y no se repite el aviso de una versión ya rechazada con
      * «Ahora no».
@@ -72,7 +83,7 @@ class UpdateManager(private val activity: Activity) {
         if (checking || downloading) return
         checking = true
         Thread {
-            val result = runCatching { fetchLatestRelease() }
+            val result = runCatching { fetchVersionJson() }
             activity.runOnUiThread {
                 checking = false
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
@@ -82,7 +93,7 @@ class UpdateManager(private val activity: Activity) {
                         if (manual) {
                             val error = result.exceptionOrNull()
                             if (error is UpdateHttpException && error.code == 404) {
-                                toast("Todavía no hay ninguna versión publicada en GitHub.")
+                                toast("Todavía no hay ninguna versión publicada (version.json no encontrado).")
                             } else if (error is UpdateHttpException) {
                                 toast(
                                     "No se pudo comprobar si hay actualizaciones " +
@@ -93,21 +104,13 @@ class UpdateManager(private val activity: Activity) {
                             }
                         }
                     }
-                    !isNewer(remote.versionName, currentVersionName) -> {
+                    remote.versionCode <= currentVersionCode -> {
                         if (manual) {
                             toast("Ya tienes la última versión ($currentVersionName).")
                         }
                     }
-                    !manual && remote.versionName == rejectedVersion() -> {
+                    !manual && remote.versionCode.toString() == rejectedVersion() -> {
                         // Ya dijo «Ahora no» para esta versión: no insistir.
-                    }
-                    remote.apkUrl == null -> {
-                        if (manual) {
-                            toast(
-                                "Hay una versión nueva (${remote.versionName}), pero la " +
-                                    "release de GitHub no incluye ningún APK para descargar."
-                            )
-                        }
                     }
                     else -> showUpdateDialog(remote)
                 }
@@ -124,108 +127,59 @@ class UpdateManager(private val activity: Activity) {
         }
         if (activity.packageManager.canRequestPackageInstalls()) {
             pendingInstallFile = null
-            AlertDialog.Builder(activity)
+            styledBuilder()
                 .setTitle("Instalar actualización")
                 .setMessage("Permiso concedido. ¿Instalar ahora la nueva versión de Org Notes?")
                 .setPositiveButton("Instalar") { _, _ -> installApk(file) }
                 .setNegativeButton("Ahora no", null)
-                .show()
+                .create().also { showStyled(it) }
         }
     }
 
     // ------------------------------------------------------------- comprobación
 
-    private fun fetchLatestRelease(): RemoteVersion {
+    private fun fetchVersionJson(): RemoteVersion {
         val connection = openFollowingRedirects(
-            LATEST_RELEASE_URL,
-            accept = "application/vnd.github+json"
+            VERSION_JSON_URL,
+            accept = "application/json"
         )
         try {
             val code = connection.responseCode
             if (code != HttpURLConnection.HTTP_OK) {
-                throw UpdateHttpException(code, "HTTP $code al consultar la última release")
+                throw UpdateHttpException(code, "HTTP $code al consultar version.json")
             }
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val json = JSONObject(body)
-            val tagName = json.optString("tag_name").trim()
-            val versionName = normalizeVersion(tagName)
-                ?: throw IllegalStateException(
-                    "La última release no tiene una etiqueta de versión válida: «$tagName»"
-                )
-
-            var apkUrl: String? = null
-            var sha256: String? = null
-            val assets = json.optJSONArray("assets")
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name")
-                    if (!name.endsWith(".apk", ignoreCase = true)) continue
-                    val url = asset.optString("browser_download_url").trim()
-                    if (url.isBlank()) continue
-                    requireAllowedHttpsUrl(url)
-                    apkUrl = url
-                    sha256 = parseDigest(asset.optString("digest"))
-                    break
-                }
+            val versionCode = json.optInt("versionCode", -1)
+            require(versionCode > 0) { "version.json sin versionCode válido" }
+            val versionName = json.optString("versionName").trim()
+                .ifBlank { versionCode.toString() }
+            val apkUrl = json.optString("apk").trim()
+            require(apkUrl.isNotBlank()) { "version.json sin URL de APK" }
+            requireAllowedHttpsUrl(apkUrl)
+            val sha256 = json.optString("sha256").trim().lowercase()
+            require(sha256.length == 64 && sha256.all { it in '0'..'9' || it in 'a'..'f' }) {
+                "version.json sin SHA-256 válido"
             }
-
             return RemoteVersion(
+                versionCode = versionCode,
                 versionName = versionName,
                 apkUrl = apkUrl,
                 sha256 = sha256,
-                notes = json.optString("body").trim().takeIf { it.isNotBlank() }
+                notes = json.optString("notes").trim().takeIf { it.isNotBlank() }
             )
         } finally {
             connection.disconnect()
         }
     }
 
-    /** «sha256:<hex>» -> hex en minúsculas; cualquier otro formato se ignora. */
-    private fun parseDigest(digest: String): String? {
-        val hex = digest.trim().lowercase().removePrefix("sha256:")
-        if (hex == digest.trim().lowercase()) return null
-        return hex.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
-    }
-
-    // ------------------------------------------------------------- versiones
-
-    /** vX.Y.Z o X.Y.Z -> "X.Y.Z"; null si no es una versión numérica. */
-    private fun normalizeVersion(raw: String): String? {
-        val parts = parseVersion(raw) ?: return null
-        return parts.joinToString(".")
-    }
-
-    private fun parseVersion(raw: String): List<Int>? {
-        var cleaned = raw.trim()
-        if (cleaned.startsWith("v") || cleaned.startsWith("V")) {
-            cleaned = cleaned.substring(1).trim()
-        }
-        if (cleaned.isBlank()) return null
-        val parts = cleaned.split(".").map { it.toIntOrNull() ?: return null }
-        if (parts.any { it < 0 }) return null
-        return parts
-    }
-
-    /** Comparación semántica: 1.10.0 > 1.9.9, 1.2 == 1.2.0. */
-    private fun isNewer(remote: String, current: String): Boolean {
-        val remoteParts = parseVersion(remote) ?: return false
-        val currentParts = parseVersion(current) ?: listOf(0, 0, 0)
-        for (i in 0 until maxOf(remoteParts.size, currentParts.size)) {
-            val r = remoteParts.getOrElse(i) { 0 }
-            val c = currentParts.getOrElse(i) { 0 }
-            if (r != c) return r > c
-        }
-        return false
-    }
-
     private fun rejectedVersion(): String? =
         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_REJECTED_VERSION, null)
 
-    private fun rememberRejected(versionName: String) {
+    private fun rememberRejected(versionCode: Int) {
         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_REJECTED_VERSION, versionName).apply()
+            .edit().putString(KEY_REJECTED_VERSION, versionCode.toString()).apply()
     }
 
     private fun showUpdateDialog(remote: RemoteVersion) {
@@ -238,13 +192,13 @@ class UpdateManager(private val activity: Activity) {
             append("\n\nSe descargará e instalará sin perder tus datos; ")
             append("Android te pedirá confirmar la instalación.")
         }
-        AlertDialog.Builder(activity)
+        styledBuilder()
             .setTitle("Nueva versión ${remote.versionName} disponible")
             .setMessage(message)
             .setPositiveButton("Actualizar") { _, _ -> downloadAndInstall(remote) }
-            .setNegativeButton("Ahora no") { _, _ -> rememberRejected(remote.versionName) }
-            .setOnCancelListener { rememberRejected(remote.versionName) }
-            .show()
+            .setNegativeButton("Ahora no") { _, _ -> rememberRejected(remote.versionCode) }
+            .setOnCancelListener { rememberRejected(remote.versionCode) }
+            .create().also { showStyled(it) }
     }
 
     private fun trimNotes(notes: String): String {
@@ -308,12 +262,16 @@ class UpdateManager(private val activity: Activity) {
         downloadCancelled = false
 
         val padding = (24 * activity.resources.displayMetrics.density).toInt()
-        val statusText = TextView(activity).apply { text = "Descargando actualización…" }
+        val statusText = TextView(activity).apply { text = "Descargando actualización…"; setTextColor(Color.parseColor("#cbd5e1")) }
         val progressBar = ProgressBar(
             activity, null, android.R.attr.progressBarStyleHorizontal
         ).apply {
             max = 100
             isIndeterminate = true
+            progressTintList = android.content.res.ColorStateList.valueOf(
+                Color.parseColor("#38bdf8")
+            )
+            indeterminateTintList = progressTintList
         }
         val layout = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -321,12 +279,12 @@ class UpdateManager(private val activity: Activity) {
             addView(statusText)
             addView(progressBar)
         }
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = styledBuilder()
             .setTitle("Actualizando Org Notes")
             .setView(layout)
             .setNegativeButton("Cancelar") { _, _ -> downloadCancelled = true }
             .setCancelable(false)
-            .show()
+            .create().also { showStyled(it) }
 
         Thread {
             val result = runCatching {
@@ -358,7 +316,6 @@ class UpdateManager(private val activity: Activity) {
 
     private fun downloadApk(remote: RemoteVersion, onProgress: (Int) -> Unit): File {
         val apkUrl = remote.apkUrl
-            ?: throw IllegalStateException("La release no incluye ningún APK")
         requireAllowedHttpsUrl(apkUrl)
         val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
         val target = File(dir, "org-notes.apk")
@@ -397,14 +354,11 @@ class UpdateManager(private val activity: Activity) {
                 }
             }
             if (downloaded == 0L) throw IllegalStateException("El APK descargado está vacío")
-            val expected = remote.sha256?.lowercase()
-            if (expected != null) {
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                if (actual != expected) {
-                    throw IllegalStateException(
-                        "La suma SHA-256 no coincide; descarga descartada por seguridad"
-                    )
-                }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            if (actual != remote.sha256.lowercase()) {
+                throw IllegalStateException(
+                    "La suma SHA-256 no coincide; descarga descartada por seguridad"
+                )
             }
             if (target.exists()) target.delete()
             if (!temp.renameTo(target)) {
@@ -425,7 +379,7 @@ class UpdateManager(private val activity: Activity) {
     private fun requestInstall(file: File) {
         if (!activity.packageManager.canRequestPackageInstalls()) {
             pendingInstallFile = file
-            AlertDialog.Builder(activity)
+            styledBuilder()
                 .setTitle("Permiso de instalación")
                 .setMessage(
                     "Para actualizarse sola, Org Notes necesita permiso para instalar " +
@@ -434,7 +388,7 @@ class UpdateManager(private val activity: Activity) {
                 )
                 .setPositiveButton("Abrir Ajustes") { _, _ -> openInstallPermissionSettings() }
                 .setNegativeButton("Ahora no") { _, _ -> pendingInstallFile = null }
-                .show()
+                .create().also { showStyled(it) }
             return
         }
         installApk(file)
@@ -499,6 +453,25 @@ class UpdateManager(private val activity: Activity) {
         }
     }
 
+    /** Diálogos con la identidad de la PWA: tarjeta #1e293b, borde #334155. */
+    private fun styledBuilder(): AlertDialog.Builder = AlertDialog.Builder(activity)
+
+    private fun showStyled(dialog: AlertDialog) {
+        dialog.show()
+        val density = activity.resources.displayMetrics.density
+        dialog.window?.setBackgroundDrawable(
+            GradientDrawable().apply {
+                cornerRadius = 16 * density
+                setColor(Color.parseColor("#1e293b"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#334155"))
+            }
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            ?.setTextColor(Color.parseColor("#38bdf8"))
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            ?.setTextColor(Color.parseColor("#cbd5e1"))
+    }
+
     private fun toast(message: String) {
         Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
     }
@@ -507,8 +480,8 @@ class UpdateManager(private val activity: Activity) {
         IllegalStateException(message)
 
     companion object {
-        private const val LATEST_RELEASE_URL =
-            "https://api.github.com/repos/sherlockes/org-notes/releases/latest"
+        private const val VERSION_JSON_URL =
+            "https://raw.githubusercontent.com/sherlockes/org-notes/main/version.json"
         private const val PREFS = "orgnotes_updates"
         private const val KEY_REJECTED_VERSION = "rejected_version"
         private const val MAX_NOTES_LENGTH = 1500

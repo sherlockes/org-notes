@@ -1,0 +1,7 @@
+{
+  "versionCode": 3,
+  "versionName": "0.2.0",
+  "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
+  "sha256": "221eda7f268fea187b101eff9d67d5634e9797469ef1a69b863b85b239272279",
+  "notes": "Nueva apariencia como la PWA de notas y autoactualización desde el repositorio."
+}

@@ -10,8 +10,9 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# Binarios y firma: nunca al repo
+# Binarios y firma: nunca al repo, salvo el APK publicado para autoactualización
 *.apk
+!releases/org-notes.apk
 *.aab
 *.keystore
 *.jks
