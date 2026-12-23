@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.4.0): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.4.2): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -35,8 +35,8 @@ notas de la v0.3.0/0.3.1) y la versión se muestra en la línea de estado.
   sus salientes; tocar una tarjeta de la cadena vuelve a ese nivel;
   tocar una huérfana muestra sus enlaces. Para **abrir una nota** en
   formato lectura, con el Org renderizado (encabezados, enlaces, listas,
-  bloques, tablas y backlinks): botón **↗** azul de su tarjeta en la
-  columna izquierda (zona táctil de 48×48dp, también en huérfanas) o
+  bloques, tablas y backlinks): botón **↗** discreto de su tarjeta en la
+  columna izquierda (también en huérfanas) o
   pulsación larga en tarjeta o enlace; atrás regresa al árbol en el
   mismo estado, con la cadena y la huérfana seleccionada intactas. El botón
   atrás recorta primero la cadena. Todo desde la caché local, offline.
@@ -49,7 +49,11 @@ notas de la v0.3.0/0.3.1) y la versión se muestra en la línea de estado.
 - Lector nativo de Org: encabezados, negrita/cursiva/código, listas y
   checkboxes, bloques `#+BEGIN_SRC`/`QUOTE`, tablas, enlaces
   `[[id:…]]`/`[[file:…]]` clicables entre notas, enlaces web al navegador
-  y sección de **backlinks**.
+  y sección de **backlinks**. El render vive en `OrgRenderer.kt` (código
+  puro, probado en JVM con notas tipo index/bash); cajones
+  `:PROPERTIES:` y keywords `#+…` no se muestran. (Hasta la v0.4.1 un
+  índice de grupo erróneo en la regex de listas hacía que toda nota con
+  lista se viera en crudo; corregido en la v0.4.2.)
 - Captura al compartir: desde cualquier app, «Compartir → Org Notes»
   añade el enlace o texto a `borrador.org` como
   `[[url][título]]`, sin duplicar la URL.

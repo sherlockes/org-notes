@@ -1067,7 +1067,9 @@ class MainActivity : Activity() {
         if (showBack) {
             card.addView(treeSmallAction("↩", "Ver enlaces de esta nota") { onSelect() })
         }
-        card.addView(treeOpenAction(info.title) { openNoteFromTree(info.path) })
+        card.addView(treeSmallAction("↗", "Abrir nota ${info.title} en el lector") {
+            openNoteFromTree(info.path)
+        })
         return card
     }
 
@@ -1115,7 +1117,9 @@ class MainActivity : Activity() {
                 }
             })
         }
-        card.addView(treeOpenAction(info.title) { openNoteFromTree(info.path) })
+        card.addView(treeSmallAction("↗", "Abrir nota ${info.title} en el lector") {
+            openNoteFromTree(info.path)
+        })
         return card
     }
 
@@ -1174,42 +1178,12 @@ class MainActivity : Activity() {
             setColor(Color.TRANSPARENT)
             setStroke(dp(1), BORDER)
         }
-        minWidth = dp(40)
-        minHeight = dp(44)
         setPadding(dp(7), dp(3), dp(7), dp(3))
         layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
             leftMargin = dp(5)
         }
         setOnClickListener { onClick() }
     }
-
-    /**
-     * Botón ↗ de abrir nota: zona táctil de 48x48dp, fondo acento tenue y
-     * borde acento para distinguirse de la tarjeta (que selecciona nivel).
-     * Es hijo clicable propio: su toque no llega al click de la tarjeta.
-     */
-    private fun treeOpenAction(title: String, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            text = "↗"
-            contentDescription = "Abrir nota $title en el lector"
-            setTextColor(ACCENT)
-            textSize = 19f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.argb(38, 56, 189, 248))
-                setStroke(dp(1), Color.argb(140, 56, 189, 248))
-            }
-            minWidth = dp(48)
-            minHeight = dp(48)
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
-                leftMargin = dp(6)
-            }
-            setOnClickListener { onClick() }
-        }
 
     /**
      * Abre una nota desde el árbol en el lector a pantalla completa con el
@@ -2339,10 +2313,10 @@ class MainActivity : Activity() {
             renderOrg(note)
         } catch (e: Exception) {
             CrashLog.record(this, "renderizar nota $path", e)
-            note.content.take(50_000)
+            OrgRenderer.plainFallback(note.content).take(50_000)
         } catch (e: OutOfMemoryError) {
             CrashLog.record(this, "renderizar nota $path (memoria)", e)
-            note.content.take(20_000)
+            OrgRenderer.plainFallback(note.content).take(20_000)
         }
         // .org-content: sin caja, texto #e2e8f0, interlineado 1.6.
         container.addView(TextView(this).apply {
@@ -2497,235 +2471,107 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Renderiza Org básico a texto con spans (enlaces clicables incluidos). */
+    /**
+     * Renderiza Org a spans a partir de los segmentos puros de OrgRenderer
+     * (probados en JVM). Antes la lógica vivía aquí y leía groupValues[4]
+     * de una regex de lista de 3 grupos: toda nota con lista caía al
+     * fallback en crudo.
+     */
     private fun renderOrg(note: Note): CharSequence {
         spanBudget = MAX_SPANS
         val out = SpannableStringBuilder()
-        val lines = note.content.lines()
-        var i = 0
-        var inDrawer = false
-        while (i < lines.size) {
-            val line = lines[i]
-            val trimmed = line.trim()
-            val begin = BEGIN_BLOCK_REGEX.find(trimmed)
-            when {
-                trimmed.equals(":PROPERTIES:", true) ||
-                    trimmed.equals(":LOGBOOK:", true) -> inDrawer = true
-                trimmed.equals(":END:", true) && inDrawer -> inDrawer = false
-                inDrawer -> Unit
-                begin != null -> {
-                    // El tipo se extrae sin distinguir mayúsculas: las notas
-                    // reales usan #+begin_src en minúsculas y antes el bloque
-                    // no se cerraba nunca, tragándose el resto de la nota.
-                    val kind = begin.groupValues[1]
-                    val block = mutableListOf<String>()
-                    i++
-                    while (i < lines.size &&
-                        !END_BLOCK_REGEX.matches(lines[i].trim()) &&
-                        !lines[i].trim().equals("#+END_$kind", true)
-                    ) {
-                        block.add(lines[i])
-                        i++
-                    }
-                    appendBlock(out, block.joinToString("\n"), kind)
-                }
-                trimmed.startsWith("#+") -> Unit // keywords: title, filetags, date…
-                trimmed.startsWith("|") -> {
-                    val table = mutableListOf<String>()
-                    while (i < lines.size && lines[i].trim().startsWith("|")) {
-                        table.add(lines[i].trim())
-                        i++
-                    }
-                    i-- // el bucle exterior suma uno
-                    appendBlock(out, table.joinToString("\n"))
-                }
-                else -> {
-                    val heading =
-                        if (line.length <= MAX_INLINE_LINE) HEADING_REGEX.find(line) else null
-                    val listItem =
-                        if (line.length <= MAX_INLINE_LINE) LIST_REGEX.find(line) else null
-                    when {
-                        heading != null -> {
-                            val level = heading.groupValues[1].length
-                            val start = out.length
-                            appendInline(out, heading.groupValues[2].trim(), note)
-                            out.append("\n")
-                            safeSpan(
-                                out,
-                                RelativeSizeSpan(
-                                    when (level) {
-                                        1 -> 1.5f
-                                        2 -> 1.3f
-                                        3 -> 1.15f
-                                        else -> 1.05f
-                                    }
-                                ),
-                                start, out.length
-                            )
-                            safeSpan(out, StyleSpan(Typeface.BOLD), start, out.length)
-                            safeSpan(
-                                out,
-                                ForegroundColorSpan(
-                                    when (level) {
-                                        1 -> ACCENT
-                                        2 -> Color.parseColor("#93c5fd")
-                                        3 -> SECONDARY
-                                        else -> MUTED
-                                    }
-                                ), start, out.length
-                            )
-                        }
-                        listItem != null -> {
-                            val indent = (listItem.groupValues[1].length / 2)
-                                .coerceAtMost(12)
-                            val checkbox = listItem.groupValues[3]
-                            val marker = when {
-                                checkbox.equals("[X]", true) -> "☑ "
-                                checkbox == "[ ]" -> "☐ "
-                                else -> "• "
-                            }
-                            out.append("  ".repeat(indent)).append(marker)
-                            appendInline(out, listItem.groupValues[4], note)
-                            out.append("\n")
-                        }
-                        trimmed.isEmpty() -> out.append("\n")
-                        else -> {
-                            appendInline(out, line, note)
-                            out.append("\n")
-                        }
-                    }
-                }
-            }
-            i++
-        }
-        return out.trimEnd()
-    }
-
-    private fun appendBlock(
-        out: SpannableStringBuilder, text: String, kind: String = "src"
-    ) {
-        if (text.isEmpty()) return
-        val start = out.length
-        out.append(text).append("\n")
-        if (kind.equals("quote", true)) {
-            // Cita de org.css: cursiva sobre fondo azul tenue.
-            safeSpan(out, StyleSpan(Typeface.ITALIC), start, out.length)
-            safeSpan(out, ForegroundColorSpan(SOFT), start, out.length)
-            safeSpan(
-                out,
-                BackgroundColorSpan(Color.argb(13, 56, 189, 248)),
-                start, out.length
-            )
-        } else {
-            // Bloque de código/tabla: monoespaciado sobre #0b1120.
-            safeSpan(out, TypefaceSpan("monospace"), start, out.length)
-            safeSpan(out, BackgroundColorSpan(CODE_BG), start, out.length)
-            safeSpan(out, RelativeSizeSpan(0.9f), start, out.length)
-        }
-    }
-
-    /** Inline: enlaces [[...]], *negrita*, /cursiva/, ~código~, =código=, _subrayado_. */
-    private fun appendInline(out: SpannableStringBuilder, text: String, note: Note) {
-        // Líneas enormes (base64, minificado) o presupuesto agotado: texto
-        // plano, sin regex ni spans. Es lo que hacía inusable el lector con
-        // notas grandes de comandos.
-        if (text.length > MAX_INLINE_LINE || spanBudget <= 0) {
-            out.append(text)
-            return
-        }
-        var index = 0
-        for (match in INLINE_REGEX.findAll(text)) {
-            if (match.range.first > index) {
-                out.append(text.substring(index, match.range.first))
-            }
-            val token = match.value
+        for (segment in OrgRenderer.render(note.content)) {
             val start = out.length
-            when {
-                token.startsWith("[[") -> {
-                    val inner = token.removePrefix("[[").removeSuffix("]]")
-                    val target = inner.substringBefore("][").trim()
-                    val label = inner.substringAfter("][", target).trim()
-                        .ifBlank { target }
-                    if (isOrgLinkTarget(target)) {
-                        out.append(label)
-                        val span = object : ClickableSpan() {
-                            override fun onClick(widget: View) {
-                                runCatching { openLink(target, note) }
-                                    .onFailure {
-                                        CrashLog.record(
-                                            this@MainActivity,
-                                            "abrir enlace $target", it
-                                        )
-                                        toast("No se pudo abrir el enlace.")
-                                    }
-                            }
-                        }
-                        safeSpan(out, span, start, out.length)
-                        val isRoam = target.startsWith("id:") || target.startsWith("file:")
-                        safeSpan(
-                            out,
-                            ForegroundColorSpan(
-                                if (isRoam) Color.parseColor("#d8b4fe") else ACCENT
-                            ), start, out.length
-                        )
-                        if (isRoam) {
-                            safeSpan(
-                                out,
-                                BackgroundColorSpan(Color.argb(31, 168, 85, 247)),
-                                start, out.length
-                            )
-                        } else {
-                            safeSpan(out, UnderlineSpan(), start, out.length)
-                        }
-                    } else {
-                        // No es un enlace Org: es sintaxis de shell [[ -f x ]]
-                        // u otro corchete. Se muestra tal cual, sin span.
-                        out.append(token)
+            out.append(segment.text)
+            val end = out.length
+            if (start >= end) continue
+            if (segment.headingLevel > 0) {
+                val (size, color) = when (segment.headingLevel) {
+                    1 -> 1.5f to ACCENT
+                    2 -> 1.3f to Color.parseColor("#93c5fd")
+                    3 -> 1.15f to SECONDARY
+                    else -> 1.05f to MUTED
+                }
+                safeSpan(out, RelativeSizeSpan(size), start, end)
+                safeSpan(out, StyleSpan(Typeface.BOLD), start, end)
+                safeSpan(out, ForegroundColorSpan(color), start, end)
+            }
+            when (segment.style) {
+                OrgStyle.PLAIN -> Unit
+                OrgStyle.HEADING1, OrgStyle.HEADING2,
+                OrgStyle.HEADING3, OrgStyle.HEADING4 -> {
+                    val (size, color) = when (segment.style) {
+                        OrgStyle.HEADING1 -> 1.5f to ACCENT
+                        OrgStyle.HEADING2 -> 1.3f to Color.parseColor("#93c5fd")
+                        OrgStyle.HEADING3 -> 1.15f to SECONDARY
+                        else -> 1.05f to MUTED
                     }
+                    safeSpan(out, RelativeSizeSpan(size), start, end)
+                    safeSpan(out, StyleSpan(Typeface.BOLD), start, end)
+                    safeSpan(out, ForegroundColorSpan(color), start, end)
                 }
-                token.startsWith("*") -> {
-                    out.append(token.trim('*'))
-                    safeSpan(out, StyleSpan(Typeface.BOLD), start, out.length)
-                }
-                token.startsWith("/") -> {
-                    out.append(token.trim('/'))
-                    safeSpan(out, StyleSpan(Typeface.ITALIC), start, out.length)
-                }
-                token.startsWith("~") || token.startsWith("=") -> {
-                    out.append(token.trim('~', '='))
+                OrgStyle.BOLD ->
+                    safeSpan(out, StyleSpan(Typeface.BOLD), start, end)
+                OrgStyle.ITALIC ->
+                    safeSpan(out, StyleSpan(Typeface.ITALIC), start, end)
+                OrgStyle.UNDERLINE ->
+                    safeSpan(out, UnderlineSpan(), start, end)
+                OrgStyle.CODE_INLINE -> {
                     safeSpan(
                         out, ForegroundColorSpan(Color.parseColor("#f472b6")),
-                        start, out.length
+                        start, end
                     )
-                    safeSpan(out, TypefaceSpan("monospace"), start, out.length)
-                    safeSpan(out, BackgroundColorSpan(CODE_BG), start, out.length)
+                    safeSpan(out, TypefaceSpan("monospace"), start, end)
+                    safeSpan(out, BackgroundColorSpan(CODE_BG), start, end)
                 }
-                token.startsWith("_") -> {
-                    out.append(token.trim('_'))
-                    safeSpan(out, UnderlineSpan(), start, out.length)
+                OrgStyle.BLOCK -> {
+                    safeSpan(out, TypefaceSpan("monospace"), start, end)
+                    safeSpan(out, BackgroundColorSpan(CODE_BG), start, end)
+                    safeSpan(out, RelativeSizeSpan(0.9f), start, end)
                 }
-                else -> out.append(token)
-            }
-            index = match.range.last + 1
-            if (spanBudget <= 0 && index < text.length) {
-                out.append(text.substring(index))
-                return
+                OrgStyle.QUOTE -> {
+                    safeSpan(out, StyleSpan(Typeface.ITALIC), start, end)
+                    safeSpan(out, ForegroundColorSpan(SOFT), start, end)
+                    safeSpan(
+                        out,
+                        BackgroundColorSpan(Color.argb(13, 56, 189, 248)),
+                        start, end
+                    )
+                }
+                OrgStyle.LINK_ROAM, OrgStyle.LINK_WEB -> {
+                    val target = segment.linkTarget ?: continue
+                    val span = object : ClickableSpan() {
+                        override fun onClick(widget: View) {
+                            runCatching { openLink(target, note) }
+                                .onFailure {
+                                    CrashLog.record(
+                                        this@MainActivity,
+                                        "abrir enlace $target", it
+                                    )
+                                    toast("No se pudo abrir el enlace.")
+                                }
+                        }
+                    }
+                    safeSpan(out, span, start, end)
+                    if (segment.style == OrgStyle.LINK_ROAM) {
+                        safeSpan(
+                            out,
+                            ForegroundColorSpan(Color.parseColor("#d8b4fe")),
+                            start, end
+                        )
+                        safeSpan(
+                            out,
+                            BackgroundColorSpan(Color.argb(31, 168, 85, 247)),
+                            start, end
+                        )
+                    } else {
+                        safeSpan(out, ForegroundColorSpan(ACCENT), start, end)
+                        safeSpan(out, UnderlineSpan(), start, end)
+                    }
+                }
             }
         }
-        if (index < text.length) out.append(text.substring(index))
-    }
-
-    /**
-     * Solo son enlaces Org los destinos con tipo conocido o rutas a notas.
-     * Así `[[ -f fichero ]]` de bash no se convierte en enlace clicable.
-     */
-    private fun isOrgLinkTarget(target: String): Boolean {
-        if (target.isBlank() || target.contains(' ')) return false
-        val lower = target.lowercase()
-        return lower.startsWith("id:") || lower.startsWith("file:") ||
-            lower.startsWith("https://") || lower.startsWith("http://") ||
-            lower.startsWith("mailto:") || lower.endsWith(".org") ||
-            lower.contains(".org::")
+        return out
     }
 
     private fun openLink(target: String, fromNote: Note) {
@@ -4048,19 +3894,8 @@ class MainActivity : Activity() {
         private const val MODE_NEVER = "never"
         private const val TWO_COLUMN_MIN_WIDTH_DP = 600
         private const val MAX_SPANS = 6000
-        private const val MAX_INLINE_LINE = 4000
         private const val MAX_BACKLINKS_SHOWN = 100
         private const val MAX_NOTE_BYTES = 8L * 1024 * 1024
         private const val MAX_SHARE_CHARS = 100_000
-        private val BEGIN_BLOCK_REGEX =
-            Regex("""^#\+BEGIN_([A-Za-z]+)(?:\s|$)""", RegexOption.IGNORE_CASE)
-        private val END_BLOCK_REGEX =
-            Regex("""^#\+END_[A-Za-z]+\s*$""", RegexOption.IGNORE_CASE)
-        private val HEADING_REGEX = Regex("""^(\*+)\s+(.*)$""")
-        private val LIST_REGEX =
-            Regex("""^(\s*)(?:[-+*]|\d+[.)])\s+(\[[ xX]\])?\s*(.*)$""")
-        private val INLINE_REGEX = Regex(
-            """\[\[[^\]]+\](?:\[[^\]]*\])?\]|\*[^*\n]+\*|/[^/\n]+/|~[^~\n]+~|=[^=\n]+=|_[^_\n]+_"""
-        )
     }
 }

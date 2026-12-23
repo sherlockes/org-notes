@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "0.4.1",
+  "versionCode": 10,
+  "versionName": "0.4.2",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "60a16cf6f92b2cce29c3cae208c33a7d30217985de6f34c65528521690cfc19a",
-  "notes": "La flecha ↗ de la columna izquierda del árbol abre la nota en formato lectura con el Org renderizado: botón azul de 48x48dp en tarjetas de la cadena y huérfanas, lector a pantalla completa y atrás regresa al árbol en el mismo estado."
+  "sha256": "588d279b8c3ee7d0b9c11b39b902dca4cdd27baa2d24f61e15a97070ae5a6f98",
+  "notes": "Lector renderizado de verdad: corregido el fallo que mostraba el Org en crudo en notas con listas. Botones ↗/↩ del árbol en su tamaño discreto original."
 }
