@@ -19,8 +19,8 @@ android {
         applicationId = "es.tejelonsos.orgnotes"
         minSdk = 30
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.4.1"
     }
 
     if (hasSigning) {

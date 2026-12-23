@@ -33,9 +33,12 @@ notas de la v0.3.0/0.3.1) y la versión se muestra en la línea de estado.
   discontinuo y badge «n →»); a la derecha los enlaces salientes de la
   nota activa («título →»). Tocar un enlace lo añade a la cadena y carga
   sus salientes; tocar una tarjeta de la cadena vuelve a ese nivel;
-  tocar una huérfana muestra sus enlaces. Para **abrir una nota** en el
-  lector: botón **↗** de su tarjeta (o pulsación larga en tarjeta o
-  enlace); al volver se regresa al árbol en el mismo estado. El botón
+  tocar una huérfana muestra sus enlaces. Para **abrir una nota** en
+  formato lectura, con el Org renderizado (encabezados, enlaces, listas,
+  bloques, tablas y backlinks): botón **↗** azul de su tarjeta en la
+  columna izquierda (zona táctil de 48×48dp, también en huérfanas) o
+  pulsación larga en tarjeta o enlace; atrás regresa al árbol en el
+  mismo estado, con la cadena y la huérfana seleccionada intactas. El botón
   atrás recorta primero la cadena. Todo desde la caché local, offline.
 - **Lista y búsqueda** (menú ☰ → «📝 Lista y búsqueda»): buscador y
   lista a la izquierda y la nota abierta a la derecha en dos columnas,

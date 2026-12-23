@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "0.4.0",
+  "versionCode": 9,
+  "versionName": "0.4.1",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "20b2050e946ef097ad1d78250a15ad2ecc481beedaf0b57146353426f6778829",
-  "notes": "Pantalla principal como la vista árbol móvil de la PWA: dos columnas 50/50, cadena desde la nota raíz a la izquierda con las huérfanas abajo, enlaces salientes a la derecha y botón ↗ para abrir cada nota. La lista y el buscador quedan en el menú."
+  "sha256": "60a16cf6f92b2cce29c3cae208c33a7d30217985de6f34c65528521690cfc19a",
+  "notes": "La flecha ↗ de la columna izquierda del árbol abre la nota en formato lectura con el Org renderizado: botón azul de 48x48dp en tarjetas de la cadena y huérfanas, lector a pantalla completa y atrás regresa al árbol en el mismo estado."
 }

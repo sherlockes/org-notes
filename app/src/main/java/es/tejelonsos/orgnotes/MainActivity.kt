@@ -1053,7 +1053,7 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(9), dp(6), dp(9))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
             setOnClickListener { onSelect() }
-            setOnLongClickListener { openNote(info.path); true }
+            setOnLongClickListener { openNoteFromTree(info.path); true }
         }
         card.addView(TextView(this).apply {
             text = info.title
@@ -1067,9 +1067,7 @@ class MainActivity : Activity() {
         if (showBack) {
             card.addView(treeSmallAction("↩", "Ver enlaces de esta nota") { onSelect() })
         }
-        card.addView(treeSmallAction("↗", "Abrir nota ${info.title}") {
-            openNote(info.path)
-        })
+        card.addView(treeOpenAction(info.title) { openNoteFromTree(info.path) })
         return card
     }
 
@@ -1091,7 +1089,7 @@ class MainActivity : Activity() {
                 treeSelectedOrphan = if (selected) null else info.path
                 showTree()
             }
-            setOnLongClickListener { openNote(info.path); true }
+            setOnLongClickListener { openNoteFromTree(info.path); true }
         }
         card.addView(TextView(this).apply {
             text = info.title
@@ -1117,9 +1115,7 @@ class MainActivity : Activity() {
                 }
             })
         }
-        card.addView(treeSmallAction("↗", "Abrir nota ${info.title}") {
-            openNote(info.path)
-        })
+        card.addView(treeOpenAction(info.title) { openNoteFromTree(info.path) })
         return card
     }
 
@@ -1144,7 +1140,7 @@ class MainActivity : Activity() {
                 treeChain.addAll(next)
                 showTree(scrollLeftToBottom = true)
             }
-            setOnLongClickListener { openNote(target.path); true }
+            setOnLongClickListener { openNoteFromTree(target.path); true }
         }
         item.addView(TextView(this).apply {
             text = target.title
@@ -1178,11 +1174,61 @@ class MainActivity : Activity() {
             setColor(Color.TRANSPARENT)
             setStroke(dp(1), BORDER)
         }
+        minWidth = dp(40)
+        minHeight = dp(44)
         setPadding(dp(7), dp(3), dp(7), dp(3))
         layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
             leftMargin = dp(5)
         }
         setOnClickListener { onClick() }
+    }
+
+    /**
+     * Botón ↗ de abrir nota: zona táctil de 48x48dp, fondo acento tenue y
+     * borde acento para distinguirse de la tarjeta (que selecciona nivel).
+     * Es hijo clicable propio: su toque no llega al click de la tarjeta.
+     */
+    private fun treeOpenAction(title: String, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = "↗"
+            contentDescription = "Abrir nota $title en el lector"
+            setTextColor(ACCENT)
+            textSize = 19f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.argb(38, 56, 189, 248))
+                setStroke(dp(1), Color.argb(140, 56, 189, 248))
+            }
+            minWidth = dp(48)
+            minHeight = dp(48)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                leftMargin = dp(6)
+            }
+            setOnClickListener { onClick() }
+        }
+
+    /**
+     * Abre una nota desde el árbol en el lector a pantalla completa con el
+     * Org renderizado (renderReaderInto: encabezados, enlaces, listas,
+     * bloques, tablas y backlinks; nunca texto en crudo ni editor).
+     * La cadena y la huérfana seleccionada no se tocan, y el historial se
+     * reinicia a esta nota para que atrás regrese al árbol en el mismo
+     * estado.
+     */
+    private fun openNoteFromTree(path: String) {
+        if (db.summaryByPath(path) == null) {
+            toast("Nota no encontrada en la caché: $path")
+            return
+        }
+        mainView = "tree"
+        noteHistory.clear()
+        noteHistory.add(path)
+        currentPath = path
+        showReader(path)
     }
 
     private fun treeCardDrawable(active: Boolean, dashed: Boolean): GradientDrawable =
@@ -3964,7 +4010,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.4.0"
+        private const val APP_VERSION = "0.4.1"
         private const val HEADER_HEIGHT_DP = 64
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
