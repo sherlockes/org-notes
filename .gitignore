@@ -1,0 +1,19 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Binarios y firma: nunca al repo
+*.apk
+*.aab
+*.keystore
+*.jks
+keystore*.properties
+signing*.properties
