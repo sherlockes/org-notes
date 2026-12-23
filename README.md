@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.4.8): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.4.9): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -28,7 +28,8 @@ sistema), con iconos **flat monocromos** dibujados como vectores en
 código (`FlatIcons.kt`: nota, lápiz diagonal, «I» de información,
 disquete clásico y llave fija de boca abierta, contornos tipo
 Feather/Lucide de trazo 2,0 sin macizar —los rellenos se empastaban—,
-verificados renderizando las rutas a tamaño grande y de botón) en
+verificados renderizando las rutas a tamaño grande y de botón; en la
+v0.4.9 se corrigió el doble escalado del trazo que los macizaba) en
 lugar de emojis de
 colores; el mismo estilo se aplica a los iconos del cajón de
 herramientas del editor. En el lector los botones son editar e info ▾;

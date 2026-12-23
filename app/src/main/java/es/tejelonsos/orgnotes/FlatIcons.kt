@@ -48,7 +48,10 @@ class FlatIconDrawable(
         val side = min(b.width(), b.height()).toFloat()
         if (side <= 0f) return
         val scale = side / 24f
-        paint.strokeWidth = 2.0f * scale
+        // El trazo va en unidades de la rejilla 24: canvas.scale() ya lo
+        // escala. Multiplicar también aquí lo escalaba dos veces y los
+        // iconos se macizaban («como en negrita», v0.4.8).
+        paint.strokeWidth = 2.0f
         canvas.save()
         canvas.translate(
             b.left + (b.width() - side) / 2f,
