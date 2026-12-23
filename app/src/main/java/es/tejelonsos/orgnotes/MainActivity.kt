@@ -37,6 +37,7 @@ import android.view.WindowInsets
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.HorizontalScrollView
@@ -84,6 +85,9 @@ class MainActivity : Activity() {
     private var homeOpenedThisSession = false
     private var homeSyncChecked = false
     private var tagsBarRow: LinearLayout? = null
+    private var emptyStateView: LinearLayout? = null
+    private var emptyStateText: TextView? = null
+    private var emptyStateClearButton: Button? = null
     // Editor (fase 2)
     private var editingPath: String? = null
     private var editorField: EditText? = null
@@ -173,14 +177,21 @@ class MainActivity : Activity() {
      * sincroniza al tocarlo y, en pantallas estrechas, menú ☰ como en móvil.
      */
     private fun appHeader(showMenu: Boolean = true): LinearLayout {
+        // LayoutParams explícitos en todo el árbol de la cabecera: sin ellos,
+        // en el POCO la navbar se medía a pantalla completa y su contenido
+        // quedaba centrado verticalmente, ocultando el resto de la pantalla
+        // (v0.3.0). La cabecera es MATCH x WRAP y va pegada arriba.
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(SURFACE)
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         header.addView(TextView(this).apply {
             text = "🧠 Notas"
@@ -188,6 +199,7 @@ class MainActivity : Activity() {
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
             setOnClickListener {
                 if (token != null) confirmLeaveEditor {
                     leaveEditorCleanup()
@@ -221,7 +233,7 @@ class MainActivity : Activity() {
                     showSettings()
                 }
             })
-            header.addView(links)
+            header.addView(links, LinearLayout.LayoutParams(0, WRAP, 1f))
         } else {
             header.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -246,7 +258,7 @@ class MainActivity : Activity() {
         if (showMenu && !wide) {
             header.addView(iconButton("☰", "Menú") { showAppMenu() })
         }
-        wrap.addView(header)
+        wrap.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
         wrap.addView(View(this).apply {
             setBackgroundColor(BORDER)
             layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
@@ -313,12 +325,16 @@ class MainActivity : Activity() {
     private fun setScreen(content: LinearLayout, showMenu: Boolean = true) {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
+            layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
         }
-        root.addView(appHeader(showMenu))
+        root.addView(appHeader(showMenu), LinearLayout.LayoutParams(MATCH, WRAP))
+        content.layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
         root.addView(
             ScrollView(this).apply {
                 setBackgroundColor(BG)
+                isFillViewport = true
                 addView(content)
             },
             LinearLayout.LayoutParams(MATCH, 0, 1f)
@@ -438,12 +454,16 @@ class MainActivity : Activity() {
         ))
         if (!message.isNullOrBlank()) card.addView(alertText(message, "error"))
 
-        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
         val connectTab = tabButton("Conectar repo") {}
         val createTab = tabButton("Crear repo nuevo") {}
         modeRow.addView(connectTab, LinearLayout.LayoutParams(0, WRAP, 1f))
         modeRow.addView(createTab, LinearLayout.LayoutParams(0, WRAP, 1f))
-        card.addView(modeRow)
+        card.addView(modeRow, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // Modo conectar
         val connectBox = verticalLayout(padding = 0)
@@ -459,7 +479,7 @@ class MainActivity : Activity() {
         connectBox.addView(branchField)
         connectBox.addView(formLabel("Carpeta de notas"))
         connectBox.addView(folderField)
-        card.addView(connectBox)
+        card.addView(connectBox, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // Modo crear
         val createBox = verticalLayout(padding = 0)
@@ -476,7 +496,7 @@ class MainActivity : Activity() {
                 "a ese repo."
         ))
         createBox.visibility = View.GONE
-        card.addView(createBox)
+        card.addView(createBox, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val tokenField = field("github_pat_…", null, password = true)
         card.addView(formLabel("Token de Acceso Personal (PAT) de GitHub *"))
@@ -697,11 +717,14 @@ class MainActivity : Activity() {
         val twoColumn = isTwoColumn()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
+            layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
         }
-        root.addView(appHeader())
+        root.addView(appHeader(), LinearLayout.LayoutParams(MATCH, WRAP))
         statusText = bodyText(statusLine()).apply {
             setPadding(dp(16), dp(8), dp(16), dp(2))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         root.addView(statusText)
 
@@ -722,12 +745,14 @@ class MainActivity : Activity() {
             val readerScroll = ScrollView(this).apply { setBackgroundColor(BG) }
             readerContainer = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
+                gravity = Gravity.TOP or Gravity.START
                 setBackgroundColor(BG)
                 setPadding(dp(16), dp(12), dp(16), dp(20))
+                layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
             }
             readerScroll.addView(readerContainer)
             body.addView(readerScroll, LinearLayout.LayoutParams(0, MATCH, 60f))
-            root.addView(body)
+            root.addView(body, LinearLayout.LayoutParams(MATCH, 0, 1f))
             applySystemBarInsets(root)
             setContentView(root)
             refreshList()
@@ -744,17 +769,22 @@ class MainActivity : Activity() {
             notesList = null
             notesAdapter = null
             searchField = null
+            emptyStateView = null
+            emptyStateText = null
+            emptyStateClearButton = null
             val readerScroll = ScrollView(this).apply {
                 setBackgroundColor(BG)
                 layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
             }
             readerContainer = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
+                gravity = Gravity.TOP or Gravity.START
                 setBackgroundColor(BG)
                 setPadding(dp(16), dp(12), dp(16), dp(20))
+                layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
             }
             readerScroll.addView(readerContainer)
-            root.addView(readerScroll)
+            root.addView(readerScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
             applySystemBarInsets(root)
             setContentView(root)
             renderReaderInto(readerContainer!!, currentPath!!)
@@ -774,6 +804,7 @@ class MainActivity : Activity() {
     private fun buildListPane(compact: Boolean): LinearLayout {
         val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
             setPadding(dp(if (compact) 10 else 16), dp(10), dp(if (compact) 10 else 16), dp(8))
         }
@@ -781,6 +812,7 @@ class MainActivity : Activity() {
         val searchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         searchField = field("🔍 Buscar en títulos, contenido o etiquetas…", searchQuery).apply {
             background = GradientDrawable().apply {
@@ -805,11 +837,13 @@ class MainActivity : Activity() {
         searchRow.addView(smallButton("➕ Nueva", primary = true) { showNewNote() }.apply {
             (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(10)
         })
-        pane.addView(searchRow)
+        pane.addView(searchRow, LinearLayout.LayoutParams(MATCH, WRAP))
         // .tags-bar de la PWA: Todas (n) y #etiqueta (n), activa en acento.
         tagsBarRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setPadding(dp(4), dp(2), dp(4), dp(2))
+            layoutParams = FrameLayout.LayoutParams(WRAP, WRAP)
         }
         pane.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -827,11 +861,63 @@ class MainActivity : Activity() {
         notesList = ListView(this).apply {
             divider = null
             adapter = notesAdapter
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
             setOnItemClickListener { _, _, position, _ ->
                 displayedNotes.getOrNull(position)?.let { openNote(it.path) }
             }
         }
-        pane.addView(notesList, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        // Salvaguarda: nunca una lista en blanco sin explicación. Si no hay
+        // notas (o el filtro no devuelve ninguna habiéndolas en caché), se
+        // muestra este estado vacío con acción para salir de él.
+        emptyStateText = TextView(this).apply {
+            setTextColor(SECONDARY)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.5f)
+            setPadding(dp(16), dp(16), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
+        emptyStateClearButton = smallButton("Limpiar búsqueda y filtro") {
+            searchQuery = ""
+            selectedTag = null
+            searchField?.setText("")
+            refreshList()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(6)
+            }
+        }
+        emptyStateView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(dp(16), dp(24), dp(16), dp(24))
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+            addView(TextView(this@MainActivity).apply {
+                text = "🧠"
+                textSize = 40f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            })
+            addView(emptyStateText)
+            addView(smallButton("⟳ Sincronizar ahora", primary = true) {
+                syncNotes(auto = false)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = dp(6)
+                }
+            })
+            addView(emptyStateClearButton)
+        }
+        val listFrame = FrameLayout(this).apply {
+            setBackgroundColor(BG)
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+            addView(notesList)
+            addView(emptyStateView)
+        }
+        pane.addView(listFrame, LinearLayout.LayoutParams(MATCH, 0, 1f))
         return pane
     }
 
@@ -937,6 +1023,26 @@ class MainActivity : Activity() {
             found.filter { tag in it.tags }
         } ?: found
         adapter.notifyDataSetChanged()
+        // Estado vacío visible siempre que la lista no muestre notas.
+        val cached = runCatching { db.count() }.getOrDefault(0)
+        val filtering = searchQuery.isNotBlank() || selectedTag != null
+        emptyStateView?.visibility =
+            if (displayedNotes.isEmpty()) View.VISIBLE else View.GONE
+        notesList?.visibility =
+            if (displayedNotes.isEmpty()) View.GONE else View.VISIBLE
+        emptyStateText?.text = when {
+            cached > 0 && filtering ->
+                "Hay $cached notas en caché, pero ninguna coincide con " +
+                    "la búsqueda o el filtro actual."
+            cached > 0 ->
+                "Hay $cached notas en caché, pero la lista no ha podido " +
+                    "mostrarlas. Prueba a sincronizar."
+            else ->
+                "Todavía no hay notas en el móvil.\n" +
+                    "Sincroniza para descargarlas de GitHub."
+        }
+        emptyStateClearButton?.visibility =
+            if (cached > 0 && filtering) View.VISIBLE else View.GONE
         refreshTagsBar()
         statusText?.text = statusLine() +
             if (searchQuery.isNotBlank()) " · ${displayedNotes.size} resultados" else ""
@@ -1005,12 +1111,13 @@ class MainActivity : Activity() {
                 val footer = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                    layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
                 }
                 footer.addView(smallButton("Ver") { openNote(note.path) })
                 footer.addView(smallButton("Editar", primary = true) {
                     openEditor(note.path)
                 })
-                card.addView(footer)
+                card.addView(footer, LinearLayout.LayoutParams(MATCH, WRAP))
             }
             return card
         }
@@ -1577,6 +1684,7 @@ class MainActivity : Activity() {
         // --- .note-view-bar
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
                 setColor(SURFACE)
@@ -1590,6 +1698,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         if (!isTwoColumn()) mainRow.addView(iconButton("←", "Volver") { goBack() })
         mainRow.addView(TextView(this).apply {
@@ -1628,9 +1737,11 @@ class MainActivity : Activity() {
         })
         val details = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(DRAWER_BG)
             setPadding(dp(14), dp(10), dp(14), dp(12))
             visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         val toggle = Button(this).apply {
             text = "ℹ️ ▾"
@@ -1655,7 +1766,7 @@ class MainActivity : Activity() {
             toggle.text = if (open) "ℹ️ ▴" else "ℹ️ ▾"
         }
         mainRow.addView(toggle)
-        bar.addView(mainRow)
+        bar.addView(mainRow, LinearLayout.LayoutParams(MATCH, WRAP))
         // --- cajón de detalles
         val date = Regex("""(?im)^#\+date:\s*<?([0-9]{4}-[0-9]{2}-[0-9]{2})""")
             .find(note.content)?.groupValues?.get(1)
@@ -1675,6 +1786,8 @@ class MainActivity : Activity() {
         if (note.tags.isNotEmpty()) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                layoutParams = FrameLayout.LayoutParams(WRAP, WRAP)
             }
             for (tag in note.tags.take(8)) {
                 row.addView(tagFilterChip("#$tag", selectedTag == tag) {
@@ -1693,8 +1806,9 @@ class MainActivity : Activity() {
         }
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
             setPadding(0, dp(6), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         actions.addView(smallButton(
             if (isHome) "🏠 Nota de inicio" else "🏠 Usar como nota de inicio"
@@ -1707,9 +1821,9 @@ class MainActivity : Activity() {
         actions.addView(smallButton("🗑️ Eliminar", danger = true) {
             confirmDeleteNote(note)
         })
-        details.addView(actions)
-        bar.addView(details)
-        container.addView(bar)
+        details.addView(actions, LinearLayout.LayoutParams(MATCH, WRAP))
+        bar.addView(details, LinearLayout.LayoutParams(MATCH, WRAP))
+        container.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
 
         if (note.contentTruncated) {
             container.addView(alertText(
@@ -1802,7 +1916,7 @@ class MainActivity : Activity() {
                 ))
             }
         }
-        container.addView(panel)
+        container.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
     }
 
     private fun goBack() {
@@ -2232,19 +2346,24 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
+            layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
         }
-        root.addView(appHeader())
+        root.addView(appHeader(), LinearLayout.LayoutParams(MATCH, WRAP))
 
         // .note-edit-bar
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(SURFACE)
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         val mainRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         mainRow.addView(iconButton("←", "Volver") { confirmLeaveEditor { leaveEditorToReader() } })
         mainRow.addView(TextView(this).apply {
@@ -2313,13 +2432,13 @@ class MainActivity : Activity() {
             toggle.text = if (open) "🛠️ ▴" else "🛠️ ▾"
         }
         mainRow.addView(toggle)
-        bar.addView(mainRow)
-        bar.addView(toolsDrawer)
+        bar.addView(mainRow, LinearLayout.LayoutParams(MATCH, WRAP))
+        bar.addView(toolsDrawer, LinearLayout.LayoutParams(MATCH, WRAP))
         bar.addView(View(this).apply {
             setBackgroundColor(BORDER)
             layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
         })
-        root.addView(bar)
+        root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // .editor-pane + .editor-textarea
         val pane = LinearLayout(this).apply {
@@ -2366,7 +2485,10 @@ class MainActivity : Activity() {
             })
         }
         pane.addView(editorField)
-        root.addView(pane)
+        root.addView(pane, LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
+            leftMargin = dp(12); rightMargin = dp(12)
+            topMargin = dp(12); bottomMargin = dp(12)
+        })
         applySystemBarInsets(root)
         setContentView(root)
         updateEditorStatus()
@@ -2389,12 +2511,15 @@ class MainActivity : Activity() {
     private fun buildEditorToolbar(): LinearLayout {
         val drawer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(DRAWER_BG)
             setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
         fun toolRow(): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = FrameLayout.LayoutParams(WRAP, WRAP)
         }
         fun tool(label: String, roam: Boolean = false, action: () -> Unit): Button =
             Button(this).apply {
@@ -3040,8 +3165,10 @@ class MainActivity : Activity() {
     private fun verticalLayout(padding: Int = 20): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
             setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
+            layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
         }
 
     private fun applySystemBarInsets(view: View) {
@@ -3136,7 +3263,11 @@ class MainActivity : Activity() {
 
     /** Cabecera de tarjeta .card-header con título .card-title. */
     private fun cardHeader(title: String, subtitle: String? = null): LinearLayout {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.START
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
         box.addView(TextView(this).apply {
             text = title
             setTextColor(Color.WHITE)
@@ -3316,6 +3447,7 @@ class MainActivity : Activity() {
             }
             minWidth = dp(48)
             minHeight = dp(48)
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
             setOnClickListener { onClick() }
         }
 
