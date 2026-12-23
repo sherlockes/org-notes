@@ -2942,9 +2942,14 @@ class MainActivity : Activity() {
             setTextColor(TEXT)
             setHintTextColor(MUTED)
             hint = "Escribe tu nota en Org…"
-            textSize = 14f
+            // Letra algo menor y sin ajuste de línea: cada línea
+            // original ocupa una sola línea, con scroll horizontal
+            // (el cursor se sigue al escribir líneas largas).
+            textSize = 13f
             typeface = Typeface.MONOSPACE
             setLineSpacing(0f, 1.5f)
+            setHorizontallyScrolling(true)
+            isHorizontalScrollBarEnabled = true
             gravity = Gravity.TOP or Gravity.START
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -3969,7 +3974,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.4.7"
+        private const val APP_VERSION = "0.4.8"
         private const val HEADER_HEIGHT_DP = 50
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

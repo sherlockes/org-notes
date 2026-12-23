@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.4.7): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.4.8): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -25,9 +25,11 @@ exterior alrededor del texto. La barra de la nota es **la misma en la vista rend
 edición** (ancho entero bajo la navbar, misma altura y botones en las
 mismas posiciones, sin botón de atrás: se vuelve con el gesto/botón del
 sistema), con iconos **flat monocromos** dibujados como vectores en
-código (`FlatIcons.kt`: nota, lápiz, información, disquete, llave
-inglesa y chevron, formas simples de trazo grueso y un solo color,
-legibles a tamaño real) en lugar de emojis de
+código (`FlatIcons.kt`: nota, lápiz diagonal, «I» de información,
+disquete clásico y llave fija de boca abierta, contornos tipo
+Feather/Lucide de trazo 2,0 sin macizar —los rellenos se empastaban—,
+verificados renderizando las rutas a tamaño grande y de botón) en
+lugar de emojis de
 colores; el mismo estilo se aplica a los iconos del cajón de
 herramientas del editor. En el lector los botones son editar e info ▾;
 en el editor, guardar y herramientas ▾, con un punto ámbar de cambios
@@ -114,7 +116,9 @@ vista.
 ### Edición de notas
 
 - **Editar:** botón ✏️ en la barra de la nota (o «Editar» en su tarjeta).
-  Editor Org monoespaciado con la barra de herramientas de la PWA
+  Editor Org monoespaciado (13sp, sin ajuste de línea: cada línea
+  original ocupa una sola línea, con scroll horizontal y vertical)
+  con la barra de herramientas de la PWA
   (🛠️): encabezados H1–H3, negrita, cursiva, código en línea, TOC,
   bloque `#+begin_src`, tarea `- [ ]`, enlace web y enlace a otra nota
   Org-Roam con buscador (`[[id:…][título]]`). Guardar con 💾 sube el
