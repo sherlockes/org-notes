@@ -57,8 +57,9 @@ class CredentialStore(context: Context) {
     fun prepareEncryptCipher(): Cipher {
         // Alias nuevo: la clave anterior solo se borra cuando el guardado
         // termina bien, así cancelar el prompt no rompe lo ya guardado.
-        pendingAlias = KEY_ALIAS + "_" + System.currentTimeMillis()
-        val key = generateKey(pendingAlias!!)
+        val alias = KEY_ALIAS + "_" + System.currentTimeMillis()
+        pendingAlias = alias
+        val key = generateKey(alias)
         return Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.ENCRYPT_MODE, key)
         }
@@ -91,7 +92,8 @@ class CredentialStore(context: Context) {
         val ivBase64 = prefs.getString(KEY_IV, null) ?: return null
         if (!prefs.contains(KEY_DATA)) return null
         val key = loadKey() ?: return null
-        val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
+        val iv = runCatching { Base64.decode(ivBase64, Base64.NO_WRAP) }
+            .getOrNull() ?: return null
         return Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         }
@@ -100,7 +102,9 @@ class CredentialStore(context: Context) {
     /** Descifra el token con el Cipher ya autenticado. */
     fun decryptToken(cipher: Cipher): String? {
         val dataBase64 = prefs.getString(KEY_DATA, null) ?: return null
-        val plaintext = cipher.doFinal(Base64.decode(dataBase64, Base64.NO_WRAP))
+        val data = runCatching { Base64.decode(dataBase64, Base64.NO_WRAP) }
+            .getOrNull() ?: return null
+        val plaintext = runCatching { cipher.doFinal(data) }.getOrNull() ?: return null
         return String(plaintext, Charsets.UTF_8)
     }
 

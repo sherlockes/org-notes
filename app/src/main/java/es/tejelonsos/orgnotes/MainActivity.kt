@@ -2,7 +2,11 @@ package es.tejelonsos.orgnotes
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -64,18 +68,31 @@ class MainActivity : Activity() {
 
     // Vistas de la pantalla principal (para refrescar tras sincronizar).
     private var notesList: ListView? = null
+    private var notesAdapter: NotesAdapter? = null
     private var statusText: TextView? = null
     private var searchField: EditText? = null
-    private var displayedNotes: List<Note> = emptyList()
+    private var readerContainer: LinearLayout? = null
+    private var displayedNotes: List<NoteSummary> = emptyList()
+    private var searchQuery: String = ""
+    private var currentPath: String? = null
+    private var screen: String = "setup"
+    private var biometricSignal: CancellationSignal? = null
+    private var biometricExecutor: java.util.concurrent.ExecutorService? = null
 
     private data class ShareData(val title: String?, val text: String?, val url: String?)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         store = CredentialStore(this)
         db = NotesDb(this)
         updateManager = UpdateManager(this)
         pendingShare = extractShare(intent)
+        currentPath = savedInstanceState?.getString(KEY_CURRENT_PATH)
+        searchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY) ?: ""
+        savedInstanceState?.getStringArrayList(KEY_HISTORY)?.let {
+            noteHistory.clear(); noteHistory.addAll(it)
+        }
         config = store.savedConfig()
         if (store.hasConfig) {
             showLockScreen(autoPrompt = true)
@@ -103,6 +120,33 @@ class MainActivity : Activity() {
         super.onResume()
         if (::updateManager.isInitialized) updateManager.onResume()
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_CURRENT_PATH, currentPath)
+        outState.putString(KEY_SEARCH_QUERY, searchField?.text?.toString() ?: searchQuery)
+        outState.putStringArrayList(KEY_HISTORY, ArrayList(noteHistory))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // La Activity no se recrea al girar (configChanges): se reconstruye
+        // la pantalla principal para pasar de una a dos columnas o al revés,
+        // conservando búsqueda, nota abierta e historial.
+        if (screen == "main" && token != null) {
+            searchQuery = searchField?.text?.toString() ?: searchQuery
+            showMain()
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { biometricSignal?.cancel() }
+        runCatching { biometricExecutor?.shutdownNow() }
+        promptShowing = false
+        super.onDestroy()
+    }
+
+    private fun alive(): Boolean = !isFinishing && !isDestroyed
 
     // ------------------------------------------------------------- pantallas
 
@@ -148,7 +192,11 @@ class MainActivity : Activity() {
                 .setTitle("🧠 Org Notes")
                 .setItems(options) { _, which ->
                     when (which) {
-                        0 -> if (token != null) showMain() else showLockScreen(autoPrompt = false)
+                        0 -> if (token != null) {
+                                currentPath = null
+                                noteHistory.clear()
+                                showMain()
+                            } else showLockScreen(autoPrompt = false)
                         1 -> if (token != null) { showMain(); syncNotes(auto = false) }
                             else toast("Desbloquea primero con tu huella.")
                         2 -> showSettings()
@@ -178,7 +226,8 @@ class MainActivity : Activity() {
 
     private fun styledDialog(builder: AlertDialog.Builder): AlertDialog {
         val dialog = builder.create()
-        dialog.show()
+        if (!alive()) return dialog
+        runCatching { dialog.show() }.onFailure { return dialog }
         dialog.window?.setBackgroundDrawable(
             GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
@@ -215,6 +264,7 @@ class MainActivity : Activity() {
         }
 
     private fun showLockScreen(autoPrompt: Boolean) {
+        screen = "lock"
         val layout = verticalLayout()
         layout.addView(titleText("Desbloquear"))
         layout.addView(bodyText(
@@ -267,6 +317,7 @@ class MainActivity : Activity() {
     }
 
     private fun showSetupForm(message: String?) {
+        screen = "setup"
         var createMode = false
         val layout = verticalLayout()
         layout.addView(titleText("Configurar repositorio"))
@@ -369,6 +420,7 @@ class MainActivity : Activity() {
                     }
                 }
                 runOnUiThread {
+                    if (!alive()) return@runOnUiThread
                     progress.visibility = View.GONE
                     result.fold(
                         onSuccess = { cfg -> saveConfigWithBiometrics(cfg, tok) },
@@ -499,73 +551,195 @@ class MainActivity : Activity() {
         )
     }
 
+    // ------------------------------------------------- pantalla principal
+
+    private fun twoColumnMode(): String =
+        getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+            .getString(KEY_TWO_COLUMNS, MODE_AUTO) ?: MODE_AUTO
+
+    private fun setTwoColumnMode(mode: String) {
+        getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+            .edit().putString(KEY_TWO_COLUMNS, mode).apply()
+    }
+
+    /** Dos columnas según el ajuste: automático desde ~600dp de ancho. */
+    private fun isTwoColumn(): Boolean = when (twoColumnMode()) {
+        MODE_ALWAYS -> true
+        MODE_NEVER -> false
+        else -> resources.configuration.screenWidthDp >= TWO_COLUMN_MIN_WIDTH_DP
+    }
+
+    /**
+     * Pantalla principal estilo PWA: en dos columnas, lista/buscador a la
+     * izquierda (~40%) y lector a la derecha; en una columna, lista a
+     * pantalla completa y lector al tocar una nota.
+     */
     private fun showMain() {
+        screen = "main"
+        val twoColumn = isTwoColumn()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
         }
         root.addView(appHeader())
-        val content = LinearLayout(this).apply {
+        statusText = bodyText(statusLine()).apply {
+            setPadding(dp(16), dp(8), dp(16), dp(2))
+        }
+        root.addView(statusText)
+
+        if (twoColumn) {
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setBackgroundColor(BG)
+                layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+            }
+            body.addView(
+                buildListPane(compact = true),
+                LinearLayout.LayoutParams(0, MATCH, 40f)
+            )
+            body.addView(View(this).apply {
+                setBackgroundColor(BORDER)
+                layoutParams = LinearLayout.LayoutParams(dp(1), MATCH)
+            })
+            val readerScroll = ScrollView(this).apply { setBackgroundColor(BG) }
+            readerContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(BG)
+                setPadding(dp(16), dp(12), dp(16), dp(20))
+            }
+            readerScroll.addView(readerContainer)
+            body.addView(readerScroll, LinearLayout.LayoutParams(0, MATCH, 60f))
+            root.addView(body)
+            applySystemBarInsets(root)
+            setContentView(root)
+            refreshList()
+            val path = currentPath
+            if (path != null && db.summaryByPath(path) != null) {
+                renderReaderInto(readerContainer!!, path)
+                scrollListTo(path)
+            } else {
+                currentPath = null
+                renderReaderPlaceholder(readerContainer!!)
+            }
+        } else if (currentPath != null && db.summaryByPath(currentPath!!) != null) {
+            // Una columna con nota abierta: lector a pantalla completa.
+            notesList = null
+            notesAdapter = null
+            searchField = null
+            val readerScroll = ScrollView(this).apply {
+                setBackgroundColor(BG)
+                layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+            }
+            readerContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(BG)
+                setPadding(dp(16), dp(12), dp(16), dp(20))
+            }
+            readerScroll.addView(readerContainer)
+            root.addView(readerScroll)
+            applySystemBarInsets(root)
+            setContentView(root)
+            renderReaderInto(readerContainer!!, currentPath!!)
+        } else {
+            currentPath = null
+            readerContainer = null
+            root.addView(
+                buildListPane(compact = false),
+                LinearLayout.LayoutParams(MATCH, 0, 1f)
+            )
+            applySystemBarInsets(root)
+            setContentView(root)
+            refreshList()
+        }
+    }
+
+    private fun buildListPane(compact: Boolean): LinearLayout {
+        val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
-            setPadding(dp(16), dp(12), dp(16), dp(8))
-            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+            setPadding(dp(if (compact) 10 else 16), dp(8), dp(if (compact) 10 else 16), dp(8))
         }
-        root.addView(content)
-
-        statusText = bodyText(statusLine())
-        content.addView(statusText)
-
-        searchField = field("🔍 Buscar por título, etiqueta o contenido…", null).apply {
+        searchField = field("🔍 Buscar…", searchQuery).apply {
+            if (searchQuery.isNotEmpty()) setSelection(searchQuery.length)
             addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) = refreshList()
+                override fun afterTextChanged(s: Editable?) {
+                    searchQuery = s?.toString().orEmpty()
+                    refreshList()
+                }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        content.addView(searchField)
-
+        pane.addView(searchField)
+        notesAdapter = NotesAdapter(compact)
         notesList = ListView(this).apply {
             divider = null
+            adapter = notesAdapter
             setOnItemClickListener { _, _, position, _ ->
-                displayedNotes.getOrNull(position)?.let { showNote(it.path) }
+                displayedNotes.getOrNull(position)?.let { openNote(it.path) }
             }
         }
-        content.addView(notesList, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        pane.addView(notesList, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        return pane
+    }
 
-        applySystemBarInsets(root)
-        setContentView(root)
-        refreshList()
+    private fun renderReaderPlaceholder(container: LinearLayout) {
+        container.removeAllViews()
+        container.addView(TextView(this).apply {
+            text = "🧠\n\nSelecciona una nota de la izquierda para leerla aquí.\n" +
+                "Los enlaces entre notas se abren en esta columna."
+            setTextColor(MUTED)
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(48), dp(12), dp(12))
+        })
     }
 
     private fun statusLine(): String {
         val cfg = config ?: return ""
-        val count = db.allNotes().size
         return "${cfg.fullName} · rama ${cfg.branch}" +
             (if (cfg.folder.isNotBlank()) " · ${cfg.folder}/" else "") +
-            " · $count notas en caché"
+            " · ${db.count()} notas en caché"
     }
 
     private fun refreshList() {
-        val list = notesList ?: return
-        val query = searchField?.text?.toString().orEmpty()
-        displayedNotes = db.search(query)
-        list.adapter = NotesAdapter(displayedNotes)
+        val adapter = notesAdapter ?: return
+        displayedNotes = runCatching { db.search(searchQuery) }
+            .getOrElse { e ->
+                CrashLog.record(this, "buscar notas", e)
+                emptyList()
+            }
+        adapter.notifyDataSetChanged()
         statusText?.text = statusLine() +
-            if (query.isNotBlank()) " · ${displayedNotes.size} resultados" else ""
+            if (searchQuery.isNotBlank()) " · ${displayedNotes.size} resultados" else ""
     }
 
-    private inner class NotesAdapter(private val notes: List<Note>) : BaseAdapter() {
-        override fun getCount(): Int = notes.size
-        override fun getItem(position: Int): Note = notes[position]
+    private fun scrollListTo(path: String) {
+        val index = displayedNotes.indexOfFirst { it.path == path }
+        if (index >= 0) notesList?.post { notesList?.smoothScrollToPosition(index) }
+    }
+
+    private inner class NotesAdapter(private val compact: Boolean) : BaseAdapter() {
+        override fun getCount(): Int = displayedNotes.size
+        override fun getItem(position: Int): NoteSummary = displayedNotes[position]
         override fun getItemId(position: Int): Long = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val note = notes[position]
+            val note = displayedNotes[position]
+            val selected = note.path == currentPath
             val card = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(12), dp(12), dp(12))
-                background = roundedSurface()
+                setPadding(
+                    dp(if (compact) 10 else 14), dp(if (compact) 9 else 12),
+                    dp(10), dp(if (compact) 9 else 12)
+                )
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(
+                        if (selected) Color.argb(46, 56, 189, 248) else SURFACE
+                    )
+                    setStroke(dp(if (selected) 2 else 1), if (selected) ACCENT else BORDER)
+                }
                 layoutParams = ViewGroup.MarginLayoutParams(MATCH, WRAP).apply {
                     bottomMargin = dp(8)
                 }
@@ -577,23 +751,29 @@ class MainActivity : Activity() {
             texts.addView(TextView(this@MainActivity).apply {
                 text = note.title
                 setTextColor(TEXT)
-                textSize = 17f
+                textSize = if (compact) 15f else 17f
                 setTypeface(typeface, Typeface.BOLD)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, 0, 0, dp(4))
             })
             if (note.tags.isNotEmpty()) texts.addView(tagsRow(note.tags))
             texts.addView(TextView(this@MainActivity).apply {
                 text = note.path
                 setTextColor(MUTED)
-                textSize = 13f
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
             })
             card.addView(texts)
-            card.addView(TextView(this@MainActivity).apply {
-                text = "→"
-                setTextColor(ACCENT)
-                textSize = 20f
-                setPadding(dp(8), 0, dp(2), 0)
-            })
+            if (!compact) {
+                card.addView(TextView(this@MainActivity).apply {
+                    text = "→"
+                    setTextColor(ACCENT)
+                    textSize = 20f
+                    setPadding(dp(8), 0, dp(2), 0)
+                })
+            }
             return card
         }
     }
@@ -614,10 +794,16 @@ class MainActivity : Activity() {
                     .filter { it.path.startsWith(prefix) && it.path.endsWith(".org", true) }
                 val cached = db.shaByPath()
                 val remotePaths = remote.map { it.path }.toSet()
-                val toDownload = remote.filter { cached[it.path] != it.sha }
+                val changed = remote.filter { cached[it.path] != it.sha }
+                val tooBig = changed.filter { it.size > MAX_NOTE_BYTES }
+                val toDownload = changed.filter { it.size <= MAX_NOTE_BYTES }
                 toDownload.forEachIndexed { index, entry ->
                     runOnUiThread {
-                        setStatus("Descargando ${index + 1}/${toDownload.size}: ${entry.path}")
+                        if (alive()) {
+                            setStatus(
+                                "Descargando ${index + 1}/${toDownload.size}: ${entry.path}"
+                            )
+                        }
                     }
                     val content = String(
                         api.rawFile(cfg.owner, cfg.repo, entry.path, cfg.branch),
@@ -639,22 +825,34 @@ class MainActivity : Activity() {
                 }
                 val gone = cached.keys - remotePaths
                 db.deletePaths(gone)
-                Triple(remote.size, toDownload.size, gone.size)
+                listOf(remote.size, toDownload.size, gone.size, tooBig.size)
             }
             runOnUiThread {
                 syncing = false
+                if (!alive()) return@runOnUiThread
                 result.fold(
-                    onSuccess = { (total, downloaded, deleted) ->
+                    onSuccess = { counts ->
+                        val (total, downloaded, deleted, skipped) = counts
+                        if (screen == "main") {
+                            refreshList()
+                            val path = currentPath
+                            if (path != null && readerContainer != null &&
+                                db.summaryByPath(path) != null
+                            ) {
+                                renderReaderInto(readerContainer!!, path)
+                            }
+                        }
                         setStatus(statusLine())
-                        refreshList()
-                        if (!auto || downloaded > 0 || deleted > 0) {
+                        if (!auto || downloaded > 0 || deleted > 0 || skipped > 0) {
                             toast(
                                 "Sincronizado: $total notas" +
-                                    if (downloaded > 0) " ($downloaded actualizadas)" else ""
+                                    (if (downloaded > 0) " ($downloaded actualizadas)" else "") +
+                                    (if (skipped > 0) " · $skipped demasiado grandes, omitidas" else "")
                             )
                         }
                     },
                     onFailure = { e ->
+                        CrashLog.record(this, "sincronizar", e)
                         setStatus(statusLine() + " · sin sincronizar")
                         toast(e.message ?: "Error al sincronizar.")
                     }
@@ -670,6 +868,7 @@ class MainActivity : Activity() {
     // --------------------------------------------------------------- ajustes
 
     private fun showSettings() {
+        screen = "settings"
         val cfg = config
         val layout = verticalLayout()
         layout.addView(titleText("Ajustes"))
@@ -677,9 +876,18 @@ class MainActivity : Activity() {
             "Repositorio: ${cfg?.fullName ?: "—"}\n" +
                 "Rama: ${cfg?.branch ?: "—"}\n" +
                 "Carpeta: ${cfg?.folder?.ifBlank { "(raíz)" } ?: "—"}\n" +
-                "Notas en caché: ${db.allNotes().size}\n" +
+                "Notas en caché: ${db.count()}\n" +
                 "Versión de la app: ${updateManager.currentVersionName}"
         ))
+        layout.addView(bodyText(
+            "Dos columnas: ${twoColumnModeLabel(twoColumnMode())}. " +
+                "En automático se usan dos columnas desde " +
+                "${TWO_COLUMN_MIN_WIDTH_DP}dp de ancho (horizontal); " +
+                "puedes forzarlo siempre, también en vertical."
+        ))
+        layout.addView(secondaryButton("▦ Dos columnas: ${twoColumnModeLabel(twoColumnMode())}") {
+            showTwoColumnChooser()
+        })
         layout.addView(primaryButton("⟳ Sincronizar ahora") {
             showMain()
             syncNotes(auto = false)
@@ -704,16 +912,77 @@ class MainActivity : Activity() {
                 }
                 .setNegativeButton("Cancelar", null))
         })
-        layout.addView(secondaryButton("← Volver a las notas") { showMain() })
+        val lastError = CrashLog.read(this)
+        layout.addView(bodyText(
+            if (lastError.isNullOrBlank()) {
+                "Último error: ninguno registrado."
+            } else {
+                "Último error registrado (puedes copiarlo y pasarlo para " +
+                    "diagnosticar un cierre):"
+            }
+        ))
+        if (!lastError.isNullOrBlank()) {
+            layout.addView(TextView(this).apply {
+                text = lastError
+                setTextColor(SECONDARY)
+                textSize = 12f
+                typeface = Typeface.MONOSPACE
+                setTextIsSelectable(true)
+                background = roundedSurface()
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            })
+            layout.addView(secondaryButton("Copiar último error") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
+                    as? ClipboardManager
+                clipboard?.setPrimaryClip(
+                    ClipData.newPlainText("Org Notes: último error", lastError)
+                )
+                toast("Último error copiado.")
+            })
+            layout.addView(secondaryButton("Borrar último error") {
+                CrashLog.clear(this)
+                showSettings()
+            })
+        }
+        layout.addView(secondaryButton("← Volver a las notas") {
+            if (token != null) showMain() else showLockScreen(autoPrompt = false)
+        })
         setScreen(layout)
+    }
+
+    private fun twoColumnModeLabel(mode: String): String = when (mode) {
+        MODE_ALWAYS -> "Siempre"
+        MODE_NEVER -> "Nunca"
+        else -> "Automático"
+    }
+
+    private fun showTwoColumnChooser() {
+        val modes = arrayOf(MODE_AUTO, MODE_ALWAYS, MODE_NEVER)
+        val labels = arrayOf(
+            "Automático (dos columnas en horizontal)",
+            "Siempre (también en vertical)",
+            "Nunca (una columna)"
+        )
+        styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("Dos columnas")
+                .setSingleChoiceItems(labels, modes.indexOf(twoColumnMode())) { dialog, which ->
+                    setTwoColumnMode(modes[which])
+                    dialog.dismiss()
+                    if (token != null) showMain() else showSettings()
+                }
+                .setNegativeButton("Cancelar", null)
+        )
     }
 
     // ------------------------------------------------------ captura compartida
 
     private fun extractShare(intent: Intent?): ShareData? {
         if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return null
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-        val title = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        val text = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }
+            .getOrNull()?.take(MAX_SHARE_CHARS)
+        val title = runCatching { intent.getStringExtra(Intent.EXTRA_SUBJECT) }
+            .getOrNull()?.take(500)
         if (text.isNullOrBlank() && title.isNullOrBlank()) return null
         val match = text?.let { URL_REGEX.find(it) }
         val url = match?.value
@@ -759,6 +1028,7 @@ class MainActivity : Activity() {
         Thread {
             val result = runCatching { appendToBorrador(cfg, tok, entry) }
             runOnUiThread {
+                if (!alive()) return@runOnUiThread
                 result.fold(
                     onSuccess = {
                         pendingShare = null
@@ -807,6 +1077,7 @@ class MainActivity : Activity() {
     }
 
     private fun showShareScreen(entry: String, working: Boolean, error: String?) {
+        screen = "share"
         val layout = verticalLayout()
         layout.addView(titleText("Guardar en borrador"))
         if (working) {
@@ -838,14 +1109,34 @@ class MainActivity : Activity() {
 
     private val noteHistory = mutableListOf<String>()
 
-    private fun showNote(path: String, pushHistory: Boolean = true) {
-        val note = db.noteByPath(path)
-        if (note == null) {
+    /** Abre una nota: en la columna derecha si hay dos, o a pantalla completa. */
+    private fun openNote(path: String, pushHistory: Boolean = true) {
+        if (db.summaryByPath(path) == null) {
             toast("Nota no encontrada en la caché: $path")
             return
         }
         if (pushHistory && noteHistory.lastOrNull() != path) noteHistory.add(path)
-        val layout = verticalLayout()
+        currentPath = path
+        if (screen == "main" && isTwoColumn() && readerContainer != null) {
+            renderReaderInto(readerContainer!!, path)
+            notesAdapter?.notifyDataSetChanged()
+            scrollListTo(path)
+        } else {
+            showMain()
+        }
+    }
+
+    /** Renderiza el lector dentro de [container]. Nunca debe cerrar la app. */
+    private fun renderReaderInto(container: LinearLayout, path: String) {
+        container.removeAllViews()
+        val note = runCatching { db.noteByPath(path) }.getOrElse { e ->
+            CrashLog.record(this, "leer nota $path", e)
+            null
+        }
+        if (note == null) {
+            container.addView(errorText("No se pudo leer la nota de la caché: $path"))
+            return
+        }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -858,11 +1149,28 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         })
-        layout.addView(header)
-        if (note.tags.isNotEmpty()) layout.addView(tagsRow(note.tags))
-        layout.addView(bodyText(note.path))
-        layout.addView(TextView(this).apply {
-            text = renderOrg(note)
+        container.addView(header)
+        if (note.tags.isNotEmpty()) container.addView(tagsRow(note.tags))
+        container.addView(bodyText(note.path))
+        if (note.contentTruncated) {
+            container.addView(errorText(
+                "Nota muy grande: se muestran los primeros " +
+                    "${NotesDb.MAX_CONTENT_CHARS / 1000} 000 caracteres."
+            ))
+        }
+        val rendered: CharSequence = try {
+            renderOrg(note)
+        } catch (e: Exception) {
+            // Defensa: si el render falla con una nota concreta, se muestra
+            // el texto tal cual en vez de cerrar la app, y queda registrado.
+            CrashLog.record(this, "renderizar nota $path", e)
+            note.content.take(50_000)
+        } catch (e: OutOfMemoryError) {
+            CrashLog.record(this, "renderizar nota $path (memoria)", e)
+            note.content.take(20_000)
+        }
+        container.addView(TextView(this).apply {
+            text = rendered
             setTextColor(Color.parseColor("#e2e8f0"))
             textSize = 16f
             setLineSpacing(0f, 1.35f)
@@ -871,60 +1179,105 @@ class MainActivity : Activity() {
             background = roundedSurface()
             setPadding(dp(16), dp(14), dp(16), dp(14))
         })
-        val backlinks = db.backlinks(note)
+        val backlinks = runCatching { db.backlinks(note) }.getOrElse { e ->
+            CrashLog.record(this, "backlinks de $path", e)
+            emptyList()
+        }
         if (backlinks.isNotEmpty()) {
-            layout.addView(TextView(this).apply {
-                text = "Backlinks"
+            container.addView(TextView(this).apply {
+                text = "Backlinks (${backlinks.size})"
                 setTextColor(ROAM_LIGHT)
                 textSize = 18f
                 setTypeface(typeface, Typeface.BOLD)
                 setPadding(0, dp(20), 0, dp(6))
             })
-            for (backlink in backlinks) {
-                layout.addView(secondaryButton("↩ ${backlink.title}") {
-                    showNote(backlink.path)
+            for (backlink in backlinks.take(MAX_BACKLINKS_SHOWN)) {
+                container.addView(secondaryButton("↩ ${backlink.title}") {
+                    openNote(backlink.path)
                 })
             }
+            if (backlinks.size > MAX_BACKLINKS_SHOWN) {
+                container.addView(bodyText(
+                    "…y ${backlinks.size - MAX_BACKLINKS_SHOWN} backlinks más."
+                ))
+            }
         }
-        setScreen(layout)
     }
 
     private fun goBack() {
-        if (noteHistory.size > 1) {
-            noteHistory.removeAt(noteHistory.lastIndex)
-            showNote(noteHistory.last(), pushHistory = false)
-        } else {
-            noteHistory.clear()
-            showMain()
+        when {
+            noteHistory.size > 1 -> {
+                noteHistory.removeAt(noteHistory.lastIndex)
+                openNote(noteHistory.last(), pushHistory = false)
+            }
+            currentPath != null && !isTwoColumn() -> {
+                noteHistory.clear()
+                currentPath = null
+                showMain()
+            }
+            currentPath != null && isTwoColumn() -> {
+                noteHistory.clear()
+                currentPath = null
+                if (screen == "main" && readerContainer != null) {
+                    renderReaderPlaceholder(readerContainer!!)
+                    notesAdapter?.notifyDataSetChanged()
+                } else showMain()
+            }
+            else -> showMain()
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (noteHistory.isNotEmpty()) goBack() else super.onBackPressed()
+        if (screen == "main" && (noteHistory.isNotEmpty() || currentPath != null)) {
+            goBack()
+        } else if (screen == "settings" || screen == "share") {
+            if (token != null) showMain() else super.onBackPressed()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    /** Presupuesto de spans para que una nota enorme no bloquee el lector. */
+    private var spanBudget = 0
+
+    private fun safeSpan(
+        out: SpannableStringBuilder, span: Any, start: Int, end: Int
+    ) {
+        if (start < 0 || end > out.length || start >= end) return
+        if (spanBudget <= 0) return
+        spanBudget--
+        runCatching {
+            out.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     /** Renderiza Org básico a texto con spans (enlaces clicables incluidos). */
     private fun renderOrg(note: Note): CharSequence {
+        spanBudget = MAX_SPANS
         val out = SpannableStringBuilder()
         val lines = note.content.lines()
         var i = 0
-        var inProperties = false
+        var inDrawer = false
         while (i < lines.size) {
             val line = lines[i]
             val trimmed = line.trim()
+            val begin = BEGIN_BLOCK_REGEX.find(trimmed)
             when {
-                trimmed.equals(":PROPERTIES:", true) -> inProperties = true
-                trimmed.equals(":END:", true) && inProperties -> inProperties = false
-                inProperties -> Unit
-                trimmed.startsWith("#+BEGIN_SRC", true) ||
-                    trimmed.startsWith("#+BEGIN_EXAMPLE", true) ||
-                    trimmed.startsWith("#+BEGIN_QUOTE", true) -> {
-                    val kind = trimmed.substringAfter("#+BEGIN_").substringBefore(' ')
+                trimmed.equals(":PROPERTIES:", true) ||
+                    trimmed.equals(":LOGBOOK:", true) -> inDrawer = true
+                trimmed.equals(":END:", true) && inDrawer -> inDrawer = false
+                inDrawer -> Unit
+                begin != null -> {
+                    // El tipo se extrae sin distinguir mayúsculas: las notas
+                    // reales usan #+begin_src en minúsculas y antes el bloque
+                    // no se cerraba nunca, tragándose el resto de la nota.
+                    val kind = begin.groupValues[1]
                     val block = mutableListOf<String>()
                     i++
                     while (i < lines.size &&
-                        !lines[i].trim().startsWith("#+END_$kind", true)
+                        !END_BLOCK_REGEX.matches(lines[i].trim()) &&
+                        !lines[i].trim().equals("#+END_$kind", true)
                     ) {
                         block.add(lines[i])
                         i++
@@ -932,17 +1285,28 @@ class MainActivity : Activity() {
                     appendBlock(out, block.joinToString("\n"))
                 }
                 trimmed.startsWith("#+") -> Unit // keywords: title, filetags, date…
-                trimmed.startsWith("|") -> appendBlock(out, trimmed)
+                trimmed.startsWith("|") -> {
+                    val table = mutableListOf<String>()
+                    while (i < lines.size && lines[i].trim().startsWith("|")) {
+                        table.add(lines[i].trim())
+                        i++
+                    }
+                    i-- // el bucle exterior suma uno
+                    appendBlock(out, table.joinToString("\n"))
+                }
                 else -> {
-                    val heading = HEADING_REGEX.find(line)
-                    val listItem = LIST_REGEX.find(line)
+                    val heading =
+                        if (line.length <= MAX_INLINE_LINE) HEADING_REGEX.find(line) else null
+                    val listItem =
+                        if (line.length <= MAX_INLINE_LINE) LIST_REGEX.find(line) else null
                     when {
                         heading != null -> {
                             val level = heading.groupValues[1].length
                             val start = out.length
                             appendInline(out, heading.groupValues[2].trim(), note)
                             out.append("\n")
-                            out.setSpan(
+                            safeSpan(
+                                out,
                                 RelativeSizeSpan(
                                     when (level) {
                                         1 -> 1.5f
@@ -951,13 +1315,11 @@ class MainActivity : Activity() {
                                         else -> 1.05f
                                     }
                                 ),
-                                start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                                start, out.length
                             )
-                            out.setSpan(
-                                StyleSpan(Typeface.BOLD), start, out.length,
-                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                            )
-                            out.setSpan(
+                            safeSpan(out, StyleSpan(Typeface.BOLD), start, out.length)
+                            safeSpan(
+                                out,
                                 ForegroundColorSpan(
                                     when (level) {
                                         1 -> ACCENT
@@ -965,12 +1327,12 @@ class MainActivity : Activity() {
                                         3 -> SECONDARY
                                         else -> MUTED
                                     }
-                                ), start, out.length,
-                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                                ), start, out.length
                             )
                         }
                         listItem != null -> {
-                            val indent = listItem.groupValues[1].length / 2
+                            val indent = (listItem.groupValues[1].length / 2)
+                                .coerceAtMost(12)
                             val checkbox = listItem.groupValues[3]
                             val marker = when {
                                 checkbox.equals("[X]", true) -> "☑ "
@@ -995,24 +1357,23 @@ class MainActivity : Activity() {
     }
 
     private fun appendBlock(out: SpannableStringBuilder, text: String) {
+        if (text.isEmpty()) return
         val start = out.length
         out.append(text).append("\n")
-        out.setSpan(
-            TypefaceSpan("monospace"), start, out.length,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        out.setSpan(
-            BackgroundColorSpan(CODE_BG), start, out.length,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        out.setSpan(
-            RelativeSizeSpan(0.9f), start, out.length,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
+        safeSpan(out, TypefaceSpan("monospace"), start, out.length)
+        safeSpan(out, BackgroundColorSpan(CODE_BG), start, out.length)
+        safeSpan(out, RelativeSizeSpan(0.9f), start, out.length)
     }
 
     /** Inline: enlaces [[...]], *negrita*, /cursiva/, ~código~, =código=, _subrayado_. */
     private fun appendInline(out: SpannableStringBuilder, text: String, note: Note) {
+        // Líneas enormes (base64, minificado) o presupuesto agotado: texto
+        // plano, sin regex ni spans. Es lo que hacía inusable el lector con
+        // notas grandes de comandos.
+        if (text.length > MAX_INLINE_LINE || spanBudget <= 0) {
+            out.append(text)
+            return
+        }
         var index = 0
         for (match in INLINE_REGEX.findAll(text)) {
             if (match.range.first > index) {
@@ -1023,96 +1384,115 @@ class MainActivity : Activity() {
             when {
                 token.startsWith("[[") -> {
                     val inner = token.removePrefix("[[").removeSuffix("]]")
-                    val target = inner.substringBefore("][")
-                    val label = inner.substringAfter("][", target)
-                    out.append(label)
-                    val span = object : ClickableSpan() {
-                        override fun onClick(widget: View) {
-                            openLink(target, note)
+                    val target = inner.substringBefore("][").trim()
+                    val label = inner.substringAfter("][", target).trim()
+                        .ifBlank { target }
+                    if (isOrgLinkTarget(target)) {
+                        out.append(label)
+                        val span = object : ClickableSpan() {
+                            override fun onClick(widget: View) {
+                                runCatching { openLink(target, note) }
+                                    .onFailure {
+                                        CrashLog.record(
+                                            this@MainActivity,
+                                            "abrir enlace $target", it
+                                        )
+                                        toast("No se pudo abrir el enlace.")
+                                    }
+                            }
                         }
-                    }
-                    out.setSpan(span, start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    val isRoam = target.startsWith("id:") || target.startsWith("file:")
-                    out.setSpan(
-                        ForegroundColorSpan(
-                            if (isRoam) Color.parseColor("#d8b4fe") else ACCENT
-                        ), start, out.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-                    if (isRoam) {
-                        out.setSpan(
-                            BackgroundColorSpan(Color.argb(31, 168, 85, 247)),
-                            start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        safeSpan(out, span, start, out.length)
+                        val isRoam = target.startsWith("id:") || target.startsWith("file:")
+                        safeSpan(
+                            out,
+                            ForegroundColorSpan(
+                                if (isRoam) Color.parseColor("#d8b4fe") else ACCENT
+                            ), start, out.length
                         )
+                        if (isRoam) {
+                            safeSpan(
+                                out,
+                                BackgroundColorSpan(Color.argb(31, 168, 85, 247)),
+                                start, out.length
+                            )
+                        } else {
+                            safeSpan(out, UnderlineSpan(), start, out.length)
+                        }
                     } else {
-                        out.setSpan(
-                            UnderlineSpan(), start, out.length,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
+                        // No es un enlace Org: es sintaxis de shell [[ -f x ]]
+                        // u otro corchete. Se muestra tal cual, sin span.
+                        out.append(token)
                     }
                 }
                 token.startsWith("*") -> {
                     out.append(token.trim('*'))
-                    out.setSpan(
-                        StyleSpan(Typeface.BOLD), start, out.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
+                    safeSpan(out, StyleSpan(Typeface.BOLD), start, out.length)
                 }
                 token.startsWith("/") -> {
                     out.append(token.trim('/'))
-                    out.setSpan(
-                        StyleSpan(Typeface.ITALIC), start, out.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
+                    safeSpan(out, StyleSpan(Typeface.ITALIC), start, out.length)
                 }
                 token.startsWith("~") || token.startsWith("=") -> {
                     out.append(token.trim('~', '='))
-                    out.setSpan(
-                        ForegroundColorSpan(Color.parseColor("#f472b6")),
-                        start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    safeSpan(
+                        out, ForegroundColorSpan(Color.parseColor("#f472b6")),
+                        start, out.length
                     )
-                    out.setSpan(
-                        TypefaceSpan("monospace"), start, out.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-                    out.setSpan(
-                        BackgroundColorSpan(CODE_BG), start, out.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
+                    safeSpan(out, TypefaceSpan("monospace"), start, out.length)
+                    safeSpan(out, BackgroundColorSpan(CODE_BG), start, out.length)
                 }
                 token.startsWith("_") -> {
                     out.append(token.trim('_'))
-                    out.setSpan(
-                        UnderlineSpan(), start, out.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
+                    safeSpan(out, UnderlineSpan(), start, out.length)
                 }
                 else -> out.append(token)
             }
             index = match.range.last + 1
+            if (spanBudget <= 0 && index < text.length) {
+                out.append(text.substring(index))
+                return
+            }
         }
         if (index < text.length) out.append(text.substring(index))
     }
 
+    /**
+     * Solo son enlaces Org los destinos con tipo conocido o rutas a notas.
+     * Así `[[ -f fichero ]]` de bash no se convierte en enlace clicable.
+     */
+    private fun isOrgLinkTarget(target: String): Boolean {
+        if (target.isBlank() || target.contains(' ')) return false
+        val lower = target.lowercase()
+        return lower.startsWith("id:") || lower.startsWith("file:") ||
+            lower.startsWith("https://") || lower.startsWith("http://") ||
+            lower.startsWith("mailto:") || lower.endsWith(".org") ||
+            lower.contains(".org::")
+    }
+
     private fun openLink(target: String, fromNote: Note) {
         when {
-            target.startsWith("id:") -> {
-                val id = target.removePrefix("id:").trim()
-                val dest = db.noteById(id)
-                if (dest != null) showNote(dest.path)
+            target.startsWith("id:", true) -> {
+                val id = target.substring(3).trim()
+                val dest = db.summaryById(id)
+                if (dest != null) openNote(dest.path)
                 else toast("Nota enlazada no está en la caché (id: $id). Sincroniza.")
             }
-            target.startsWith("file:") -> {
+            target.startsWith("file:", true) -> {
                 val resolved = OrgParser.resolveFileLink(
-                    fromNote.path, target.removePrefix("file:")
+                    fromNote.path, target.substring(5)
                 )
-                if (db.noteByPath(resolved) != null) showNote(resolved)
+                if (db.summaryByPath(resolved) != null) openNote(resolved)
                 else toast("Fichero enlazado no está en la caché: $resolved")
             }
-            target.startsWith("https://") || target.startsWith("http://") -> {
+            target.startsWith("https://", true) || target.startsWith("http://", true) -> {
                 runCatching {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
                 }.onFailure { toast("No se pudo abrir el enlace.") }
+            }
+            target.endsWith(".org", true) || target.contains(".org::", true) -> {
+                val resolved = OrgParser.resolveFileLink(fromNote.path, target)
+                if (db.summaryByPath(resolved) != null) openNote(resolved)
+                else toast("Fichero enlazado no está en la caché: $resolved")
             }
             else -> toast("Enlace no soportado: $target")
         }
@@ -1127,9 +1507,11 @@ class MainActivity : Activity() {
         onSuccess: (Cipher) -> Unit,
         onError: (String) -> Unit
     ) {
-        if (promptShowing) return
+        if (promptShowing || !alive()) return
         promptShowing = true
-        val executor = Executors.newSingleThreadExecutor()
+        val executor = biometricExecutor
+            ?: Executors.newSingleThreadExecutor().also { biometricExecutor = it }
+        val signal = CancellationSignal().also { biometricSignal = it }
         val prompt = BiometricPrompt.Builder(this)
             .setTitle(title)
             .setSubtitle(subtitle)
@@ -1138,10 +1520,11 @@ class MainActivity : Activity() {
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
             )
             .build()
-        prompt.authenticate(
-            BiometricPrompt.CryptoObject(cipher),
-            CancellationSignal(),
-            executor,
+        runCatching {
+            prompt.authenticate(
+                BiometricPrompt.CryptoObject(cipher),
+                signal,
+                executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(
                     result: BiometricPrompt.AuthenticationResult
@@ -1149,6 +1532,7 @@ class MainActivity : Activity() {
                     promptShowing = false
                     val authenticated = result.cryptoObject?.cipher
                     runOnUiThread {
+                        if (!alive()) return@runOnUiThread
                         if (authenticated != null) onSuccess(authenticated)
                         else onError("Autenticación sin clave asociada. Inténtalo de nuevo.")
                     }
@@ -1159,11 +1543,16 @@ class MainActivity : Activity() {
                     if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
                         errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
                     ) {
-                        runOnUiThread { onError(errString.toString()) }
+                        runOnUiThread { if (alive()) onError(errString.toString()) }
                     }
                 }
             }
-        )
+            )
+        }.onFailure { e ->
+            promptShowing = false
+            CrashLog.record(this, "biometría", e)
+            onError("No se pudo abrir el desbloqueo: ${e.message}")
+        }
     }
 
     private fun checkUpdateOnce() {
@@ -1178,7 +1567,8 @@ class MainActivity : Activity() {
         raw.trim().trim('/')
 
     private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        if (!alive()) return
+        runCatching { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -1353,6 +1743,24 @@ class MainActivity : Activity() {
         private val MUTED = Color.parseColor("#94a3b8")
         private val ERROR = Color.parseColor("#f87171")
         private val URL_REGEX = Regex("""https?://[^\s]+""")
+        private const val PREFS_UI = "orgnotes_ui"
+        private const val KEY_TWO_COLUMNS = "two_columns"
+        private const val KEY_CURRENT_PATH = "current_path"
+        private const val KEY_SEARCH_QUERY = "search_query"
+        private const val KEY_HISTORY = "note_history"
+        private const val MODE_AUTO = "auto"
+        private const val MODE_ALWAYS = "always"
+        private const val MODE_NEVER = "never"
+        private const val TWO_COLUMN_MIN_WIDTH_DP = 600
+        private const val MAX_SPANS = 6000
+        private const val MAX_INLINE_LINE = 4000
+        private const val MAX_BACKLINKS_SHOWN = 100
+        private const val MAX_NOTE_BYTES = 8L * 1024 * 1024
+        private const val MAX_SHARE_CHARS = 100_000
+        private val BEGIN_BLOCK_REGEX =
+            Regex("""^#\+BEGIN_([A-Za-z]+)(?:\s|$)""", RegexOption.IGNORE_CASE)
+        private val END_BLOCK_REGEX =
+            Regex("""^#\+END_[A-Za-z]+\s*$""", RegexOption.IGNORE_CASE)
         private val HEADING_REGEX = Regex("""^(\*+)\s+(.*)$""")
         private val LIST_REGEX =
             Regex("""^(\s*)(?:[-+*]|\d+[.)])\s+(\[[ xX]\])?\s*(.*)$""")

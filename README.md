@@ -12,8 +12,9 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 1 (v0.2.0): lectura, sincronización y captura**, con la identidad
-visual de la PWA de notas y autoactualización desde este repositorio.
+**Fase 1 (v0.2.1): lectura, sincronización y captura**, con la identidad
+visual de la PWA de notas, formato en dos columnas y autoactualización
+desde este repositorio.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,
@@ -22,6 +23,12 @@ visual de la PWA de notas y autoactualización desde este repositorio.
   cambiado; los borrados en remoto desaparecen de la caché local.
 - Caché local SQLite: lista de notas, búsqueda por título/etiquetas/
   contenido y lectura **offline**.
+- **Dos columnas** como en la PWA: buscador y lista a la izquierda y la
+  nota abierta a la derecha, navegando entre notas por sus enlaces y
+  backlinks sin cambiar de pantalla; el botón atrás recorre el historial
+  de notas visitadas. En automático se activa desde ~600dp de ancho (el
+  móvil en horizontal); en Ajustes → «Dos columnas» se puede forzar
+  siempre (también en vertical) o nunca.
 - Lector nativo de Org: encabezados, negrita/cursiva/código, listas y
   checkboxes, bloques `#+BEGIN_SRC`/`QUOTE`, tablas, enlaces
   `[[id:…]]`/`[[file:…]]` clicables entre notas, enlaces web al navegador
@@ -32,6 +39,8 @@ visual de la PWA de notas y autoactualización desde este repositorio.
 - Autoactualización desde este repositorio público: la app comprueba
   `version.json` al abrir, descarga el APK de `releases/org-notes.apk`,
   verifica su SHA-256 y lo instala conservando datos y credenciales.
+- Si algo falla, Ajustes → «Último error» muestra el último cierre o
+  error recuperado con botón para copiarlo y poder diagnosticarlo.
 
 ### Plan por fases
 
@@ -190,8 +199,8 @@ Contrato de `version.json` (en la raíz del repo):
 
 ```json
 {
-  "versionCode": 3,
-  "versionName": "0.2.0",
+  "versionCode": 4,
+  "versionName": "0.2.1",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
   "sha256": "<hex del APK>",
   "notes": "Novedades de esta versión"

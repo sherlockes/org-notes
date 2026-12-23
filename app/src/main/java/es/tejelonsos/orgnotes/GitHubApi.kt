@@ -26,7 +26,8 @@ class GitHubApi(private val token: String) {
     /** Login del dueño del token. Valida el token de paso. */
     fun currentUserLogin(): String {
         val json = JSONObject(request("GET", "/user"))
-        return json.getString("login")
+        return json.optString("login").takeIf { it.isNotBlank() }
+            ?: throw GitHubException(0, "GitHub no devolvió el usuario del token.")
     }
 
     /** Comprueba que el repo existe y el token puede verlo. */
@@ -42,7 +43,9 @@ class GitHubApi(private val token: String) {
             .put("private", true)
             .put("auto_init", false)
         val json = JSONObject(request("POST", "/user/repos", body.toString()))
-        return json.getJSONObject("owner").getString("login")
+        return json.optJSONObject("owner")?.optString("login")
+            ?.takeIf { it.isNotBlank() }
+            ?: throw GitHubException(0, "GitHub creó el repo pero no devolvió su propietario.")
     }
 
     /** Árbol recursivo de la rama: solo entradas tipo blob. */
@@ -61,15 +64,12 @@ class GitHubApi(private val token: String) {
         val array: JSONArray = json.optJSONArray("tree") ?: JSONArray()
         val result = mutableListOf<TreeEntry>()
         for (i in 0 until array.length()) {
-            val item = array.getJSONObject(i)
+            val item = array.optJSONObject(i) ?: continue
             if (item.optString("type") == "blob") {
-                result.add(
-                    TreeEntry(
-                        path = item.getString("path"),
-                        sha = item.getString("sha"),
-                        size = item.optLong("size", 0)
-                    )
-                )
+                val path = item.optString("path")
+                val sha = item.optString("sha")
+                if (path.isBlank() || sha.isBlank()) continue
+                result.add(TreeEntry(path = path, sha = sha, size = item.optLong("size", 0)))
             }
         }
         return result
@@ -99,9 +99,14 @@ class GitHubApi(private val token: String) {
         }
         val json = JSONObject(body)
         val encoded = json.optString("content", "").replace("\n", "")
-        val content = if (encoded.isEmpty()) "" else
+        val content = if (encoded.isEmpty()) "" else runCatching {
             String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
-        return RemoteFile(sha = json.getString("sha"), content = content)
+        }.getOrElse {
+            throw GitHubException(0, "GitHub devolvió el fichero en un formato no legible.")
+        }
+        val sha = json.optString("sha").takeIf { it.isNotBlank() }
+            ?: throw GitHubException(0, "GitHub no devolvió el SHA del fichero.")
+        return RemoteFile(sha = sha, content = content)
     }
 
     /**
@@ -165,7 +170,31 @@ class GitHubApi(private val token: String) {
             }
             val code = connection.responseCode
             if (code in 200..299) {
-                return connection.inputStream.use { it.readBytes() }
+                val declared = connection.contentLengthLong
+                if (declared > MAX_RESPONSE_BYTES) {
+                    throw GitHubException(
+                        0,
+                        "Fichero demasiado grande para la app " +
+                            "(${declared / (1024 * 1024)} MB)."
+                    )
+                }
+                return connection.inputStream.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        total += read
+                        if (total > MAX_RESPONSE_BYTES) {
+                            throw GitHubException(
+                                0, "Fichero demasiado grande para la app."
+                            )
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                    out.toByteArray()
+                }
             }
             val errorBody = runCatching {
                 connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
@@ -210,5 +239,6 @@ class GitHubApi(private val token: String) {
 
     companion object {
         private const val API_BASE = "https://api.github.com"
+        private const val MAX_RESPONSE_BYTES = 16L * 1024 * 1024
     }
 }

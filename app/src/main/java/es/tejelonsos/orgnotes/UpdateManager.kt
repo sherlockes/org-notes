@@ -120,6 +120,7 @@ class UpdateManager(private val activity: Activity) {
 
     /** Al volver de Ajustes tras conceder el permiso de instalación. */
     fun onResume() {
+        if (activity.isFinishing || activity.isDestroyed) return
         val file = pendingInstallFile ?: return
         if (!file.exists()) {
             pendingInstallFile = null
@@ -148,7 +149,8 @@ class UpdateManager(private val activity: Activity) {
             if (code != HttpURLConnection.HTTP_OK) {
                 throw UpdateHttpException(code, "HTTP $code al consultar version.json")
             }
-            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8)
+                .use { it.readText().take(64 * 1024) }
             val json = JSONObject(body)
             val versionCode = json.optInt("versionCode", -1)
             require(versionCode > 0) { "version.json sin versionCode válido" }
@@ -290,6 +292,9 @@ class UpdateManager(private val activity: Activity) {
             val result = runCatching {
                 downloadApk(remote) { percent ->
                     activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) {
+                            return@runOnUiThread
+                        }
                         if (percent >= 0) {
                             progressBar.isIndeterminate = false
                             progressBar.progress = percent
@@ -300,7 +305,7 @@ class UpdateManager(private val activity: Activity) {
             }
             activity.runOnUiThread {
                 downloading = false
-                dialog.dismiss()
+                runCatching { dialog.dismiss() }
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 result.fold(
                     onSuccess = { file -> requestInstall(file) },
@@ -457,7 +462,8 @@ class UpdateManager(private val activity: Activity) {
     private fun styledBuilder(): AlertDialog.Builder = AlertDialog.Builder(activity)
 
     private fun showStyled(dialog: AlertDialog) {
-        dialog.show()
+        if (activity.isFinishing || activity.isDestroyed) return
+        runCatching { dialog.show() }.onFailure { return }
         val density = activity.resources.displayMetrics.density
         dialog.window?.setBackgroundDrawable(
             GradientDrawable().apply {
@@ -473,7 +479,10 @@ class UpdateManager(private val activity: Activity) {
     }
 
     private fun toast(message: String) {
-        Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+        if (activity.isFinishing || activity.isDestroyed) return
+        runCatching {
+            Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     private class UpdateHttpException(val code: Int, message: String) :

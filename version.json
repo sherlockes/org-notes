@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "0.2.0",
+  "versionCode": 4,
+  "versionName": "0.2.1",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "221eda7f268fea187b101eff9d67d5634e9797469ef1a69b863b85b239272279",
-  "notes": "Nueva apariencia como la PWA de notas y autoactualización desde el repositorio."
+  "sha256": "4eac6360a62723044ccf50eeed36a6ed8e613cb06dffcca094cd768707771b79",
+  "notes": "Dos columnas como la PWA (lista a la izquierda, nota a la derecha; forzable en Ajustes) y corrección de cierres al abrir notas: bloques #+begin_src en minúsculas, sintaxis [[ ]] de bash, notas grandes y registro del último error en Ajustes."
 }
