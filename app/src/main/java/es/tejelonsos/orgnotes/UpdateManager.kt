@@ -24,7 +24,7 @@ import java.security.MessageDigest
  * Autoactualización de Org Notes desde el propio repositorio público,
  * sin servidor intermedio.
  *
- * La app comprueba al abrir (y manualmente desde Ajustes)
+ * La app comprueba al arrancar (tras desbloquear; sin opción manual)
  * https://raw.githubusercontent.com/sherlockes/org-notes/main/version.json
  * con el contrato:
  * {"versionCode":int,"versionName":str,
@@ -73,11 +73,9 @@ class UpdateManager(private val activity: Activity) {
 
     /**
      * Comprueba si hay versión nueva en segundo plano.
-     * [manual] = el usuario pulsó «Buscar actualización»: se avisa también si
-     * ya está al día o si falla (incluido el 404 si aún no hay version.json), y
-     * se ignora la versión antes rechazada. En automático, los errores son
-     * silenciosos y no se repite el aviso de una versión ya rechazada con
-     * «Ahora no».
+     * Siempre automático al arrancar ([manual] queda por compatibilidad):
+     * los errores son silenciosos y no se repite el aviso de una versión
+     * ya rechazada con «Ahora no».
      */
     fun checkForUpdate(manual: Boolean) {
         if (checking || downloading) return

@@ -1,7 +1,7 @@
 {
-  "versionCode": 14,
-  "versionName": "0.4.6",
+  "versionCode": 15,
+  "versionName": "0.4.7",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "721c74b715ce2f5ee8964d2ea59b9679910fc5d9a227397f67fae48beddd244d",
-  "notes": "Misma barra de nota en la vista renderizada y en la de edición, con iconos flat monocromos (lápiz, información, guardar, herramientas) en lugar de emojis de colores."
+  "sha256": "9a1119c49cdc7112f96c399d9682bd8e41de642376fc976cd7d3c3f3c4fe27e1",
+  "notes": "Iconos de la barra redibujados simples y legibles, cabecera compacta «Org-Notes» con la versión al lado y sin nombre de usuario, y sin opción manual de buscar actualización: se comprueba al arrancar."
 }

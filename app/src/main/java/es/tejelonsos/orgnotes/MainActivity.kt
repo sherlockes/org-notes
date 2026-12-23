@@ -185,10 +185,10 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------- pantallas
 
     /**
-     * Navbar como la de la PWA (base.html): fondo --bg-secondary con borde
-     * inferior, marca 🧠 Notas, enlaces 📝 Notas / 🕸️ Grafo /
-     * ⚙️ Configuración con el activo resaltado, chip de usuario 👤 que
-     * sincroniza al tocarlo y, en pantallas estrechas, menú ☰ como en móvil.
+     * Navbar compacta (50dp): fondo --bg-secondary con borde inferior,
+     * marca 🧠 Org-Notes con la versión en pequeño a continuación,
+     * enlaces en pantallas anchas y menú ☰ en estrechas. Sin chip de
+     * usuario: no cambia, y sincronizar está en el menú.
      */
     private fun appHeader(showMenu: Boolean = true): LinearLayout {
         // Altura FIJA (HEADER_HEIGHT_DP): la cabecera se ancla arriba en un
@@ -209,10 +209,10 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(MATCH, dp(HEADER_HEIGHT_DP - 1))
         }
         val wide = resources.configuration.screenWidthDp >= 600
-        // Marca en dos líneas dentro de la cabecera de 64dp: título y,
-        // debajo en pequeño, la versión (sustituye a la línea de estado).
+        // Marca en una línea: «🧠 Org-Notes» y la versión en pequeño a
+        // continuación, para poder bajar la cabecera a 50dp.
         val brand = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             layoutParams = if (wide) LinearLayout.LayoutParams(WRAP, WRAP)
                 else LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -229,9 +229,9 @@ class MainActivity : Activity() {
             }
         }
         brand.addView(TextView(this).apply {
-            text = "🧠 Notas"
+            text = "🧠 Org-Notes"
             setTextColor(Color.WHITE)
-            textSize = 19f
+            textSize = 18f
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
             includeFontPadding = false
@@ -240,10 +240,10 @@ class MainActivity : Activity() {
         brand.addView(TextView(this).apply {
             text = "v$APP_VERSION"
             setTextColor(MUTED)
-            textSize = 10f
+            textSize = 11f
             maxLines = 1
             includeFontPadding = false
-            setPadding(dp(29), dp(1), 0, 0)
+            setPadding(dp(6), dp(4), 0, 0)
             layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
         })
         header.addView(brand)
@@ -278,22 +278,6 @@ class MainActivity : Activity() {
             })
             header.addView(links, LinearLayout.LayoutParams(0, WRAP, 1f))
         }
-        val chipLabel = config?.owner?.takeIf { it.isNotBlank() }
-            ?.let { "👤 $it" } ?: "👤 GitHub"
-        header.addView(TextView(this).apply {
-            text = chipLabel
-            setTextColor(ACCENT)
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            background = pillDrawable(Color.argb(38, 56, 189, 248), Color.argb(77, 56, 189, 248))
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
-                rightMargin = dp(8)
-            }
-            setOnClickListener { if (token != null) syncNotes(auto = false) }
-        })
         if (showMenu && !wide) {
             header.addView(iconButton("☰", "Menú") { showAppMenu() })
         }
@@ -329,11 +313,11 @@ class MainActivity : Activity() {
     private fun showAppMenu() {
         val options = arrayOf(
             "🌳 Árbol", "📝 Lista y búsqueda", "➕ Nueva nota", "⟳ Sincronizar",
-            "🕸️ Grafo (próximamente)", "⚙️ Configuración", "⬇ Buscar actualización"
+            "🕸️ Grafo (próximamente)", "⚙️ Configuración"
         )
         styledDialog(
             AlertDialog.Builder(this)
-                .setTitle("🧠 Notas")
+                .setTitle("🧠 Org-Notes")
                 .setItems(options) { _, which ->
                     when (which) {
                         0 -> if (token != null) confirmLeaveEditor {
@@ -359,7 +343,6 @@ class MainActivity : Activity() {
                                 leaveEditorCleanup()
                                 showSettings()
                             }
-                        6 -> updateManager.checkForUpdate(manual = true)
                     }
                 }
         )
@@ -1854,9 +1837,6 @@ class MainActivity : Activity() {
             syncNotes(auto = false)
         })
         card.addView(secondaryButton("Cambiar repositorio o token") { showSetupForm(null) })
-        card.addView(secondaryButton("Buscar actualización") {
-            updateManager.checkForUpdate(manual = true)
-        })
         card.addView(dangerButton("Borrar credenciales y caché") {
             styledDialog(AlertDialog.Builder(this)
                 .setTitle("Borrar credenciales y caché")
@@ -2148,9 +2128,9 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(MATCH, dp(46))
         }
         mainRow.addView(android.widget.ImageView(this).apply {
-            setImageDrawable(FlatIconDrawable(FlatIcon.NOTE, SECONDARY, dp(18)))
+            setImageDrawable(FlatIconDrawable(FlatIcon.NOTE, SECONDARY, dp(20)))
             contentDescription = null
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
                 rightMargin = dp(7)
             }
         })
@@ -3042,7 +3022,7 @@ class MainActivity : Activity() {
                 if (icon != null) {
                     val tint = if (roam) Color.parseColor("#d8b4fe") else TEXT
                     setCompoundDrawablesWithIntrinsicBounds(
-                        FlatIconDrawable(icon, tint, dp(16)), null, null, null
+                        FlatIconDrawable(icon, tint, dp(19)), null, null, null
                     )
                     compoundDrawablePadding = dp(5)
                 }
@@ -3959,7 +3939,7 @@ class MainActivity : Activity() {
             minimumWidth = 0
             minimumHeight = 0
             setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(46))
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(38))
             setOnClickListener { onClick() }
         }
 
@@ -3989,8 +3969,8 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.4.6"
-        private const val HEADER_HEIGHT_DP = 64
+        private const val APP_VERSION = "0.4.7"
+        private const val HEADER_HEIGHT_DP = 50
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         // Paleta de la PWA de notas (style.css / org.css).

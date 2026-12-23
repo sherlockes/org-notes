@@ -12,10 +12,11 @@ import android.view.View
 import kotlin.math.min
 
 /**
- * Iconos flat monocromos dibujados como vectores en código: mismo trazo
- * (1,8 sobre una rejilla de 24), extremos redondeados y un solo color,
- * para sustituir los emojis de colores de la barra de nota y de la
- * toolbar del editor.
+ * Iconos flat monocromos dibujados como vectores en código, para
+ * sustituir los emojis de colores de la barra de nota y de la toolbar
+ * del editor. Formas simples y trazo grueso (2,4 sobre una rejilla de
+ * 24) con rellenos donde ayudan: a 18-22dp en el móvil los detalles
+ * finos se empastaban y no se distinguía la función (v0.4.6).
  */
 enum class FlatIcon {
     NOTE, PENCIL, INFO, SAVE, WRENCH, TOC, CODE, TASK, GLOBE, LINK
@@ -46,7 +47,7 @@ class FlatIconDrawable(
         val side = min(b.width(), b.height()).toFloat()
         if (side <= 0f) return
         val scale = side / 24f
-        paint.strokeWidth = 1.8f * scale
+        paint.strokeWidth = 2.4f * scale
         canvas.save()
         canvas.translate(
             b.left + (b.width() - side) / 2f,
@@ -67,84 +68,91 @@ class FlatIconDrawable(
         canvas.drawPath(p, paint)
     }
 
+    private fun fillPath(canvas: Canvas, build: Path.() -> Unit) {
+        val p = Path()
+        p.build()
+        p.close()
+        canvas.drawPath(p, fillPaint)
+    }
+
     private fun drawIcon(canvas: Canvas) {
         when (icon) {
             FlatIcon.NOTE -> {
-                // Hoja con esquina doblada y dos líneas de texto.
+                // Hoja con esquina doblada, sin líneas de texto.
                 path(canvas) {
-                    moveTo(6f, 3.5f); lineTo(14.5f, 3.5f); lineTo(18.5f, 7.5f)
-                    lineTo(18.5f, 20.5f); lineTo(6f, 20.5f); close()
+                    moveTo(6f, 3f); lineTo(14.5f, 3f); lineTo(19f, 7.5f)
+                    lineTo(19f, 21f); lineTo(6f, 21f); close()
                 }
-                path(canvas) {
-                    moveTo(14.5f, 3.5f); lineTo(14.5f, 7.5f); lineTo(18.5f, 7.5f)
+                fillPath(canvas) {
+                    moveTo(14.5f, 3f); lineTo(14.5f, 7.5f); lineTo(19f, 7.5f)
                 }
-                line(canvas, 9f, 12f, 15.5f, 12f)
-                line(canvas, 9f, 15.5f, 13.5f, 15.5f)
             }
             FlatIcon.PENCIL -> {
-                // Lápiz diagonal con punta.
-                path(canvas) {
-                    moveTo(16.8f, 4.2f); lineTo(19.8f, 7.2f); lineTo(9.5f, 17.5f)
-                    lineTo(5.2f, 18.8f); lineTo(6.5f, 14.5f); close()
+                // Lápiz diagonal relleno con la punta recortada en blanco
+                // óptico: silueta maciza, se lee de un vistazo.
+                fillPath(canvas) {
+                    moveTo(17.2f, 3.4f); lineTo(20.6f, 6.8f); lineTo(10f, 17.4f)
+                    lineTo(4.6f, 19.4f); lineTo(6.6f, 14f)
                 }
-                line(canvas, 14.8f, 6.2f, 17.8f, 9.2f)
             }
             FlatIcon.INFO -> {
-                canvas.drawCircle(12f, 12f, 8.5f, paint)
-                line(canvas, 12f, 11f, 12f, 16f)
-                canvas.drawCircle(12f, 7.8f, 1.1f, fillPaint)
+                canvas.drawCircle(12f, 12f, 9f, paint)
+                canvas.drawCircle(12f, 7.6f, 1.5f, fillPaint)
+                line(canvas, 12f, 11.2f, 12f, 16.6f)
             }
             FlatIcon.SAVE -> {
-                // Disquete.
+                // Disquete: contorno, ventana superior y etiqueta macizas.
                 path(canvas) {
-                    moveTo(5f, 4f); lineTo(16.5f, 4f); lineTo(19f, 6.5f)
-                    lineTo(19f, 20f); lineTo(5f, 20f); close()
+                    moveTo(4.5f, 3.5f); lineTo(16.5f, 3.5f); lineTo(19.5f, 6.5f)
+                    lineTo(19.5f, 20.5f); lineTo(4.5f, 20.5f); close()
                 }
-                path(canvas) {
-                    moveTo(8f, 4f); lineTo(8f, 9f); lineTo(15.5f, 9f); lineTo(15.5f, 4f)
-                }
-                canvas.drawRect(RectF(8.5f, 13.5f, 15.5f, 20f), paint)
+                canvas.drawRect(RectF(8f, 3.5f, 15f, 9f), fillPaint)
+                canvas.drawRect(RectF(7.5f, 14f, 16.5f, 20.5f), fillPaint)
             }
             FlatIcon.WRENCH -> {
-                // Llave inglesa: boca abierta y mango diagonal.
+                // Llave inglesa: boca abierta gruesa y mango macizo.
                 path(canvas) {
-                    arcTo(RectF(4.5f, 4f, 13.5f, 13f), 55f, 250f)
+                    arcTo(RectF(3.5f, 3f, 14f, 13.5f), 50f, 260f)
                 }
-                line(canvas, 11.8f, 11.8f, 19.5f, 19.5f)
-                line(canvas, 17.2f, 21f, 21f, 17.2f)
+                val w = paint.strokeWidth
+                paint.strokeWidth = w * 1.7f
+                line(canvas, 11.5f, 11.5f, 19.5f, 19.5f)
+                paint.strokeWidth = w
             }
             FlatIcon.TOC -> {
-                // Lista con puntos.
-                for ((y, x2) in listOf(6f to 19f, 12f to 19f, 18f to 15f)) {
-                    canvas.drawCircle(5.5f, y, 1.1f, fillPaint)
-                    line(canvas, 9f, y, x2, y)
+                // Lista con puntos macizos.
+                for ((y, x2) in listOf(5.5f to 20f, 12f to 20f, 18.5f to 15f)) {
+                    canvas.drawCircle(5f, y, 1.6f, fillPaint)
+                    line(canvas, 9.5f, y, x2, y)
                 }
             }
             FlatIcon.CODE -> {
-                path(canvas) { moveTo(8.5f, 7f); lineTo(4f, 12f); lineTo(8.5f, 17f) }
-                path(canvas) { moveTo(15.5f, 7f); lineTo(20f, 12f); lineTo(15.5f, 17f) }
-                line(canvas, 13.5f, 5f, 10.5f, 19f)
+                path(canvas) { moveTo(9f, 5.5f); lineTo(3.5f, 12f); lineTo(9f, 18.5f) }
+                path(canvas) { moveTo(15f, 5.5f); lineTo(20.5f, 12f); lineTo(15f, 18.5f) }
             }
             FlatIcon.TASK -> {
-                canvas.drawRoundRect(RectF(4.5f, 4.5f, 19.5f, 19.5f), 2.5f, 2.5f, paint)
+                canvas.drawRoundRect(RectF(4f, 4f, 20f, 20f), 3f, 3f, paint)
                 path(canvas) {
-                    moveTo(8f, 12.5f); lineTo(11f, 15.5f); lineTo(16.5f, 8.5f)
+                    moveTo(7.8f, 12.6f); lineTo(10.8f, 15.8f); lineTo(16.6f, 8.2f)
                 }
             }
             FlatIcon.GLOBE -> {
-                canvas.drawCircle(12f, 12f, 8.5f, paint)
-                canvas.drawOval(RectF(8f, 3.5f, 16f, 20.5f), paint)
-                line(canvas, 3.8f, 12f, 20.2f, 12f)
+                canvas.drawCircle(12f, 12f, 9f, paint)
+                line(canvas, 3.2f, 12f, 20.8f, 12f)
+                val w = paint.strokeWidth
+                paint.strokeWidth = w * 0.75f
+                canvas.drawOval(RectF(7.8f, 3.2f, 16.2f, 20.8f), paint)
+                paint.strokeWidth = w
             }
             FlatIcon.LINK -> {
-                // Dos eslabones diagonales.
+                // Dos eslabones gruesos unidos por la diagonal.
                 path(canvas) {
-                    arcTo(RectF(3.5f, 10.5f, 13.5f, 20.5f), 45f, 270f)
+                    arcTo(RectF(2.8f, 10.8f, 13.2f, 21.2f), 45f, 270f)
                 }
                 path(canvas) {
-                    arcTo(RectF(10.5f, 3.5f, 20.5f, 13.5f), 225f, 270f)
+                    arcTo(RectF(10.8f, 2.8f, 21.2f, 13.2f), 225f, 270f)
                 }
-                line(canvas, 9f, 15f, 15f, 9f)
+                line(canvas, 8.8f, 15.2f, 15.2f, 8.8f)
             }
         }
     }
@@ -196,19 +204,19 @@ class FlatIconButton(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val density = resources.displayMetrics.density
-        val iconSize = (18f * density).toInt()
-        val chevronSpace = if (withChevron) (11f * density).toInt() else 0
+        val iconSize = (22f * density).toInt()
+        val chevronSpace = if (withChevron) (10f * density).toInt() else 0
         val left = (width - chevronSpace - iconSize) / 2
         val top = (height - iconSize) / 2
         val drawable = FlatIconDrawable(icon, iconColor, iconSize)
         drawable.setBounds(left, top, left + iconSize, top + iconSize)
         drawable.draw(canvas)
         if (withChevron) {
-            val cx = left + iconSize + 5.5f * density
+            val cx = left + iconSize + 5f * density
             val cy = height / 2f
             val w = 3.2f * density
             val h = 2f * density
-            chevronPaint.strokeWidth = 1.6f * density
+            chevronPaint.strokeWidth = 2.2f * density
             val p = Path()
             if (expanded) {
                 p.moveTo(cx - w, cy + h); p.lineTo(cx, cy - h); p.lineTo(cx + w, cy + h)

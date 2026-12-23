@@ -12,20 +12,22 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.4.6): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.4.7): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
 de cabecera de altura fija anclada arriba (corrección de la pantalla sin
-notas de la v0.3.0/0.3.1) y la versión se muestra en pequeño bajo el
-título «🧠 Notas» de la navbar; no hay línea de estado (repo y caché
-se ven en Ajustes) y el editor usa todo el ancho/alto sin cuadro
+notas de la v0.3.0/0.3.1). La cabecera es compacta (50dp): «🧠
+Org-Notes» con la versión en pequeño a continuación en la misma línea
+y sin chip de usuario (sincronizar está en el menú ☰); no hay línea de
+estado (repo y caché se ven en Ajustes) y el editor usa todo el ancho/alto sin cuadro
 exterior alrededor del texto. La barra de la nota es **la misma en la vista renderizada y en la de
 edición** (ancho entero bajo la navbar, misma altura y botones en las
 mismas posiciones, sin botón de atrás: se vuelve con el gesto/botón del
 sistema), con iconos **flat monocromos** dibujados como vectores en
 código (`FlatIcons.kt`: nota, lápiz, información, disquete, llave
-inglesa y chevron, mismo trazo y un solo color) en lugar de emojis de
+inglesa y chevron, formas simples de trazo grueso y un solo color,
+legibles a tamaño real) en lugar de emojis de
 colores; el mismo estilo se aplica a los iconos del cajón de
 herramientas del editor. En el lector los botones son editar e info ▾;
 en el editor, guardar y herramientas ▾, con un punto ámbar de cambios
@@ -81,9 +83,10 @@ vista.
   verifica su SHA-256 y lo instala conservando datos y credenciales.
 - Si algo falla, Ajustes → «Último error» muestra el último cierre o
   error recuperado con botón para copiarlo y poder diagnosticarlo.
-- **Apariencia como la PWA de notas**: navbar 🧠 Notas con enlaces
-  🌳 Árbol / 📝 Lista / 🕸️ Grafo (próximamente) / ⚙️ Configuración y chip de
-  usuario que sincroniza, tarjetas de nota con ruta y etiquetas y pie
+- **Apariencia como la PWA de notas**: navbar compacta 🧠 Org-Notes
+  (con la versión al lado, sin chip de usuario) con enlaces
+  🌳 Árbol / 📝 Lista / 🕸️ Grafo (próximamente) / ⚙️ Configuración,
+  tarjetas de nota con ruta y etiquetas y pie
   Ver/Editar, barra de etiquetas con conteos, barra de nota con ✏️ y
   cajón de detalles ℹ️ (fecha, ID, etiquetas, eliminar), panel de
   backlinks, y editor con la misma barra de herramientas (encabezados,
@@ -275,8 +278,8 @@ AndroidX). minSdk 30 (Android 11+), targetSdk 35.
 
 ## Autoactualización y publicación de versiones
 
-La app se actualiza sola, sin servidor: al abrir (y manualmente en
-Ajustes → «Buscar actualización») comprueba
+La app se actualiza sola, sin servidor: al arrancar (tras desbloquear,
+sin opción manual en el menú ni en Ajustes) comprueba
 `https://raw.githubusercontent.com/sherlockes/org-notes/main/version.json`.
 Si el `versionCode` publicado es mayor que el instalado, ofrece
 actualizar con las novedades, descarga el APK, verifica su SHA-256 y lo
