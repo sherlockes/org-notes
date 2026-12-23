@@ -1,7 +1,7 @@
 {
-  "versionCode": 10,
-  "versionName": "0.4.2",
+  "versionCode": 11,
+  "versionName": "0.4.3",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "588d279b8c3ee7d0b9c11b39b902dca4cdd27baa2d24f61e15a97070ae5a6f98",
-  "notes": "Lector renderizado de verdad: corregido el fallo que mostraba el Org en crudo en notas con listas. Botones ↗/↩ del árbol en su tamaño discreto original."
+  "sha256": "edda933ee52510166549cd9945e8e2cdd3eac5480f9d06e9b0f079c726999e86",
+  "notes": "Sin línea de estado: la versión va en pequeño bajo el título Notas. Editor a todo el ancho y alto, sin cuadro exterior alrededor del texto."
 }

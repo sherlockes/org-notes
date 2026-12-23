@@ -12,12 +12,15 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.4.2): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.4.3): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
 de cabecera de altura fija anclada arriba (corrección de la pantalla sin
-notas de la v0.3.0/0.3.1) y la versión se muestra en la línea de estado.
+notas de la v0.3.0/0.3.1) y la versión se muestra en pequeño bajo el
+título «🧠 Notas» de la navbar; no hay línea de estado (repo y caché
+se ven en Ajustes) y el editor usa todo el ancho/alto sin cuadro
+exterior alrededor del texto.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,

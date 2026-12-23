@@ -74,7 +74,6 @@ class MainActivity : Activity() {
     // Vistas de la pantalla principal (para refrescar tras sincronizar).
     private var notesList: ListView? = null
     private var notesAdapter: NotesAdapter? = null
-    private var statusText: TextView? = null
     private var searchField: EditText? = null
     private var readerContainer: LinearLayout? = null
     private var displayedNotes: List<NoteSummary> = emptyList()
@@ -206,16 +205,15 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(8), dp(12), dp(8))
+            setPadding(dp(16), dp(4), dp(12), dp(4))
             layoutParams = LinearLayout.LayoutParams(MATCH, dp(HEADER_HEIGHT_DP - 1))
         }
         val wide = resources.configuration.screenWidthDp >= 600
-        header.addView(TextView(this).apply {
-            text = "🧠 Notas"
-            setTextColor(Color.WHITE)
-            textSize = 20f
-            setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
+        // Marca en dos líneas dentro de la cabecera de 64dp: título y,
+        // debajo en pequeño, la versión (sustituye a la línea de estado).
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
             layoutParams = if (wide) LinearLayout.LayoutParams(WRAP, WRAP)
                 else LinearLayout.LayoutParams(0, WRAP, 1f)
             setOnClickListener {
@@ -229,7 +227,26 @@ class MainActivity : Activity() {
                     showMain()
                 }
             }
+        }
+        brand.addView(TextView(this).apply {
+            text = "🧠 Notas"
+            setTextColor(Color.WHITE)
+            textSize = 19f
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
         })
+        brand.addView(TextView(this).apply {
+            text = "v$APP_VERSION"
+            setTextColor(MUTED)
+            textSize = 10f
+            maxLines = 1
+            includeFontPadding = false
+            setPadding(dp(29), dp(1), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+        })
+        header.addView(brand)
         if (showMenu && wide) {
             val links = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -771,12 +788,6 @@ class MainActivity : Activity() {
             setBackgroundColor(BG)
             layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
         }
-        statusText = bodyText(statusLine()).apply {
-            setPadding(dp(16), dp(8), dp(16), dp(2))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        }
-        content.addView(statusText)
-
         if (twoColumn) {
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1017,16 +1028,6 @@ class MainActivity : Activity() {
         columns.addView(rightScroll, LinearLayout.LayoutParams(0, MATCH, 1f))
         content.addView(columns, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        statusText = TextView(this).apply {
-            text = "${summaries.size} notas en caché · v$APP_VERSION · ↗ abre la nota"
-            setTextColor(MUTED)
-            textSize = 11f
-            gravity = Gravity.CENTER
-            maxLines = 1
-            setPadding(dp(8), dp(3), dp(8), dp(5))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        }
-        content.addView(statusText)
         framedScreen(appHeader(), content)
         leftScroll.post {
             leftScroll.scrollTo(
@@ -1232,11 +1233,6 @@ class MainActivity : Activity() {
             setBackgroundColor(BG)
             layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
         }
-        statusText = bodyText(statusLine()).apply {
-            setPadding(dp(16), dp(8), dp(16), dp(2))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        }
-        content.addView(statusText)
         val readerScroll = ScrollView(this).apply { setBackgroundColor(BG) }
         readerContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1459,13 +1455,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun statusLine(): String {
-        val cfg = config ?: return ""
-        return "${cfg.fullName} · rama ${cfg.branch}" +
-            (if (cfg.folder.isNotBlank()) " · ${cfg.folder}/" else "") +
-            " · ${db.count()} notas en caché · v$APP_VERSION"
-    }
-
     private fun refreshList() {
         val adapter = notesAdapter ?: return
         val found = runCatching { db.search(searchQuery) }
@@ -1498,8 +1487,6 @@ class MainActivity : Activity() {
         emptyStateClearButton?.visibility =
             if (cached > 0 && filtering) View.VISIBLE else View.GONE
         refreshTagsBar()
-        statusText?.text = statusLine() +
-            if (searchQuery.isNotBlank()) " · ${displayedNotes.size} resultados" else ""
     }
 
     private fun scrollListTo(path: String) {
@@ -1588,7 +1575,6 @@ class MainActivity : Activity() {
         val tok = token ?: return
         if (syncing) return
         syncing = true
-        setStatus("Sincronizando con ${cfg.fullName}…")
         Thread {
             val result = runCatching {
                 val api = GitHubApi(tok)
@@ -1601,13 +1587,6 @@ class MainActivity : Activity() {
                 val tooBig = changed.filter { it.size > MAX_NOTE_BYTES }
                 val toDownload = changed.filter { it.size <= MAX_NOTE_BYTES }
                 toDownload.forEachIndexed { index, entry ->
-                    runOnUiThread {
-                        if (alive()) {
-                            setStatus(
-                                "Descargando ${index + 1}/${toDownload.size}: ${entry.path}"
-                            )
-                        }
-                    }
                     val content = String(
                         api.rawFile(cfg.owner, cfg.repo, entry.path, cfg.branch),
                         Charsets.UTF_8
@@ -1647,7 +1626,6 @@ class MainActivity : Activity() {
                                 renderReaderInto(readerContainer!!, path)
                             }
                         }
-                        if (screen != "tree") setStatus(statusLine())
                         checkHomeNoteAfterSync()
                         if (!auto || downloaded > 0 || deleted > 0 || skipped > 0) {
                             toast(
@@ -1659,16 +1637,11 @@ class MainActivity : Activity() {
                     },
                     onFailure = { e ->
                         CrashLog.record(this, "sincronizar", e)
-                        setStatus(statusLine() + " · sin sincronizar")
                         toast(e.message ?: "Error al sincronizar.")
                     }
                 )
             }
         }.start()
-    }
-
-    private fun setStatus(text: String) {
-        statusText?.text = text
     }
 
     // ---------------------------------------------------------- nota de inicio
@@ -2703,7 +2676,7 @@ class MainActivity : Activity() {
     /**
      * Editor como note_edit.html: barra .note-edit-bar (📝 título (ruta),
      * 💾 guardar en acento, 🛠️▾ herramientas), cajón con la toolbar de la
-     * PWA y área monoespaciada sobre #0b1120 con borde y radio 12.
+     * PWA y área monoespaciada a todo el ancho/alto, sin cuadro exterior.
      */
     private fun showEditor(
         path: String, title: String, initialText: String,
@@ -2811,21 +2784,8 @@ class MainActivity : Activity() {
         })
         content.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // .editor-pane + .editor-textarea
-        val pane = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(INPUT_BG)
-                setStroke(dp(1), BORDER)
-            }
-            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
-                leftMargin = dp(12)
-                rightMargin = dp(12)
-                topMargin = dp(12)
-                bottomMargin = dp(12)
-            }
-        }
+        // Texto a pantalla completa: sin cuadro, borde ni márgenes
+        // exteriores, para aprovechar todo el espacio disponible.
         editorField = EditText(this).apply {
             setText(initialText)
             setTextColor(TEXT)
@@ -2838,9 +2798,9 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            background = null
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            layoutParams = LinearLayout.LayoutParams(MATCH, MATCH)
+            setBackgroundColor(INPUT_BG)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
                     updateEditorStatus()
@@ -2855,11 +2815,7 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        pane.addView(editorField)
-        content.addView(pane, LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
-            leftMargin = dp(12); rightMargin = dp(12)
-            topMargin = dp(12); bottomMargin = dp(12)
-        })
+        content.addView(editorField, LinearLayout.LayoutParams(MATCH, 0, 1f))
         framedScreen(appHeader(), content)
         updateEditorStatus()
         editorField?.post {
@@ -3856,7 +3812,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.4.1"
+        private const val APP_VERSION = "0.4.3"
         private const val HEADER_HEIGHT_DP = 64
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
