@@ -39,10 +39,14 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.HorizontalScrollView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
@@ -76,6 +80,18 @@ class MainActivity : Activity() {
     private var searchQuery: String = ""
     private var currentPath: String? = null
     private var screen: String = "setup"
+    private var selectedTag: String? = null
+    private var homeOpenedThisSession = false
+    private var homeSyncChecked = false
+    private var tagsBarRow: LinearLayout? = null
+    // Editor (fase 2)
+    private var editingPath: String? = null
+    private var editorField: EditText? = null
+    private var editorOriginal: String = ""
+    private var editorBaseSha: String = ""
+    private var editorTitle: String = ""
+    private var editorSaving = false
+    private var editorStatus: TextView? = null
     private var biometricSignal: CancellationSignal? = null
     private var biometricExecutor: java.util.concurrent.ExecutorService? = null
 
@@ -150,21 +166,67 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------- pantallas
 
-    /** Cabecera estilo PWA: 🧠 Org Notes, chip de usuario/repo y menú ☰. */
+    /**
+     * Navbar como la de la PWA (base.html): fondo --bg-secondary con borde
+     * inferior, marca 🧠 Notas, enlaces 📝 Notas / 🕸️ Grafo /
+     * ⚙️ Configuración con el activo resaltado, chip de usuario 👤 que
+     * sincroniza al tocarlo y, en pantallas estrechas, menú ☰ como en móvil.
+     */
     private fun appHeader(showMenu: Boolean = true): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(SURFACE)
+        }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(SURFACE)
-            setPadding(dp(16), dp(10), dp(10), dp(10))
+            setPadding(dp(16), dp(10), dp(12), dp(10))
         }
         header.addView(TextView(this).apply {
-            text = "🧠 Org Notes"
+            text = "🧠 Notas"
             setTextColor(Color.WHITE)
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            maxLines = 1
+            setOnClickListener {
+                if (token != null) confirmLeaveEditor {
+                    leaveEditorCleanup()
+                    currentPath = null
+                    noteHistory.clear()
+                    showMain()
+                }
+            }
         })
+        val wide = resources.configuration.screenWidthDp >= 600
+        if (showMenu && wide) {
+            val links = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            }
+            links.addView(navLink("📝 Notas", active = screen == "main") {
+                if (token != null) confirmLeaveEditor {
+                    leaveEditorCleanup()
+                    currentPath = null
+                    noteHistory.clear()
+                    showMain()
+                } else showLockScreen(autoPrompt = false)
+            })
+            links.addView(navLink("🕸️ Grafo", active = false) {
+                toast("El grafo llegará en una fase posterior.")
+            })
+            links.addView(navLink("⚙️ Configuración", active = screen == "settings") {
+                confirmLeaveEditor {
+                    leaveEditorCleanup()
+                    showSettings()
+                }
+            })
+            header.addView(links)
+        } else {
+            header.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            })
+        }
         val chipLabel = config?.owner?.takeIf { it.isNotBlank() }
             ?.let { "👤 $it" } ?: "👤 GitHub"
         header.addView(TextView(this).apply {
@@ -173,34 +235,75 @@ class MainActivity : Activity() {
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             background = pillDrawable(Color.argb(38, 56, 189, 248), Color.argb(77, 56, 189, 248))
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                rightMargin = dp(8)
+            }
             setOnClickListener { if (token != null) syncNotes(auto = false) }
         })
-        if (showMenu) {
+        if (showMenu && !wide) {
             header.addView(iconButton("☰", "Menú") { showAppMenu() })
         }
-        return header
+        wrap.addView(header)
+        wrap.addView(View(this).apply {
+            setBackgroundColor(BORDER)
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
+        })
+        return wrap
     }
+
+    /** Enlace de la navbar: gris azulado, activo blanco sobre --bg-tertiary. */
+    private fun navLink(label: String, active: Boolean, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            setTextColor(if (active) Color.WHITE else SECONDARY)
+            textSize = 15f
+            setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
+            maxLines = 1
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(if (active) TERTIARY else Color.TRANSPARENT)
+            }
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                leftMargin = dp(4)
+                rightMargin = dp(4)
+            }
+            setOnClickListener { onClick() }
+        }
 
     private fun showAppMenu() {
         val options = arrayOf(
-            "📝 Notas", "⟳ Sincronizar", "⚙️ Ajustes", "⬇ Buscar actualización"
+            "📝 Notas", "➕ Nueva nota", "⟳ Sincronizar",
+            "🕸️ Grafo (próximamente)", "⚙️ Configuración", "⬇ Buscar actualización"
         )
         styledDialog(
             AlertDialog.Builder(this)
-                .setTitle("🧠 Org Notes")
+                .setTitle("🧠 Notas")
                 .setItems(options) { _, which ->
                     when (which) {
-                        0 -> if (token != null) {
+                        0 -> if (token != null) confirmLeaveEditor {
+                                leaveEditorCleanup()
                                 currentPath = null
                                 noteHistory.clear()
                                 showMain()
                             } else showLockScreen(autoPrompt = false)
-                        1 -> if (token != null) { showMain(); syncNotes(auto = false) }
-                            else toast("Desbloquea primero con tu huella.")
-                        2 -> showSettings()
-                        3 -> updateManager.checkForUpdate(manual = true)
+                        1 -> if (token != null) confirmLeaveEditor {
+                                leaveEditorCleanup()
+                                showNewNote()
+                            } else toast("Desbloquea primero con tu huella.")
+                        2 -> if (token != null) confirmLeaveEditor {
+                                leaveEditorCleanup()
+                                showMain(); syncNotes(auto = false)
+                            } else toast("Desbloquea primero con tu huella.")
+                        3 -> toast("El grafo llegará en una fase posterior.")
+                        4 -> confirmLeaveEditor {
+                                leaveEditorCleanup()
+                                showSettings()
+                            }
+                        5 -> updateManager.checkForUpdate(manual = true)
                     }
                 }
         )
@@ -243,11 +346,11 @@ class MainActivity : Activity() {
 
     private fun chip(text: String): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(Color.parseColor("#d8b4fe"))
+        setTextColor(ACCENT)
         textSize = 12f
         maxLines = 1
         background = pillDrawable(
-            Color.argb(31, 168, 85, 247), Color.argb(77, 168, 85, 247)
+            Color.argb(31, 56, 189, 248), Color.argb(64, 56, 189, 248)
         )
         setPadding(dp(8), dp(3), dp(8), dp(3))
         layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
@@ -266,14 +369,16 @@ class MainActivity : Activity() {
     private fun showLockScreen(autoPrompt: Boolean) {
         screen = "lock"
         val layout = verticalLayout()
-        layout.addView(titleText("Desbloquear"))
-        layout.addView(bodyText(
+        val card = cardLayout()
+        card.addView(cardHeader("Desbloquear"))
+        card.addView(bodyText(
             "Repositorio: ${config?.fullName ?: ""}" +
                 (config?.folder?.takeIf { it.isNotBlank() }?.let { " · carpeta $it" } ?: "") +
                 "\nDesbloquea con huella o PIN para usar tu token de GitHub."
         ))
-        layout.addView(primaryButton("Desbloquear") { unlock() })
-        layout.addView(secondaryButton("Cambiar configuración") { showSetupForm(null) })
+        card.addView(primaryButton("Desbloquear") { unlock() })
+        card.addView(secondaryButton("Cambiar configuración") { showSetupForm(null) })
+        layout.addView(card)
         setScreen(layout)
         if (autoPrompt) layout.post { unlock() }
     }
@@ -307,6 +412,7 @@ class MainActivity : Activity() {
                     token = decrypted
                     config = store.savedConfig()
                     showMain()
+                    openHomeNoteIfNeeded()
                     if (pendingShare != null) handlePendingShare()
                     else syncNotes(auto = true)
                     checkUpdateOnce()
@@ -320,38 +426,48 @@ class MainActivity : Activity() {
         screen = "setup"
         var createMode = false
         val layout = verticalLayout()
-        layout.addView(titleText("Configurar repositorio"))
-        layout.addView(bodyText(
+        val card = cardLayout()
+        card.addView(cardHeader(
+            "Configuración",
+            "Cliente nativo de tu repositorio Org-Roam en GitHub"
+        ))
+        card.addView(bodyText(
             "Cliente nativo de tu repositorio Org-Roam en GitHub, sin servidor " +
                 "intermedio. El token se guarda cifrado y solo se descifra con " +
                 "tu huella o PIN."
         ))
-        if (!message.isNullOrBlank()) layout.addView(errorText(message))
+        if (!message.isNullOrBlank()) card.addView(alertText(message, "error"))
 
         val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val connectTab = tabButton("Conectar repo") {}
         val createTab = tabButton("Crear repo nuevo") {}
         modeRow.addView(connectTab, LinearLayout.LayoutParams(0, WRAP, 1f))
         modeRow.addView(createTab, LinearLayout.LayoutParams(0, WRAP, 1f))
-        layout.addView(modeRow)
+        card.addView(modeRow)
 
         // Modo conectar
         val connectBox = verticalLayout(padding = 0)
-        val ownerField = field("Propietario (usuario u organización)", config?.owner)
-        val repoField = field("Repositorio", config?.repo)
-        val branchField = field("Rama", config?.branch ?: "main")
-        val folderField = field("Carpeta dentro del repo (opcional)", config?.folder)
+        val ownerField = field("sherlockes", config?.owner)
+        val repoField = field("brain", config?.repo)
+        val branchField = field("main", config?.branch ?: "main")
+        val folderField = field("org-files", config?.folder)
+        connectBox.addView(formLabel("Usuario *"))
         connectBox.addView(ownerField)
+        connectBox.addView(formLabel("Repo *"))
         connectBox.addView(repoField)
+        connectBox.addView(formLabel("Rama *"))
         connectBox.addView(branchField)
+        connectBox.addView(formLabel("Carpeta de notas"))
         connectBox.addView(folderField)
-        layout.addView(connectBox)
+        card.addView(connectBox)
 
         // Modo crear
         val createBox = verticalLayout(padding = 0)
-        val newRepoField = field("Nombre del repositorio nuevo", null)
-        val newFolderField = field("Carpeta para las notas (opcional)", null)
+        val newRepoField = field("brain", null)
+        val newFolderField = field("org-files", null)
+        createBox.addView(formLabel("Nombre del repositorio nuevo *"))
         createBox.addView(newRepoField)
+        createBox.addView(formLabel("Carpeta de notas"))
         createBox.addView(newFolderField)
         createBox.addView(bodyText(
             "Se creará un repositorio privado con index.org, borrador.org y " +
@@ -360,35 +476,36 @@ class MainActivity : Activity() {
                 "a ese repo."
         ))
         createBox.visibility = View.GONE
-        layout.addView(createBox)
+        card.addView(createBox)
 
-        val tokenField = field("Token de GitHub", null, password = true)
-        layout.addView(tokenField)
-        layout.addView(bodyText(
+        val tokenField = field("github_pat_…", null, password = true)
+        card.addView(formLabel("Token de Acceso Personal (PAT) de GitHub *"))
+        card.addView(tokenField)
+        card.addView(bodyText(
             "El token es una llave limitada para que la app acceda a tu repo; " +
                 "no es tu contraseña de GitHub. Recomendado: token fine-grained " +
                 "solo para tu repo de notas, con permiso Contents: Read and write."
         ))
-        layout.addView(secondaryButton("¿Cómo consigo el token?") {
+        card.addView(secondaryButton("ℹ️ ¿Cómo consigo el token?") {
             showTokenHelp(createMode)
         })
 
         val progress = ProgressBar(this).apply { visibility = View.GONE; indeterminateTintList = android.content.res.ColorStateList.valueOf(ACCENT) }
-        layout.addView(progress)
+        card.addView(progress)
 
         fun refreshTabs() {
             connectBox.visibility = if (createMode) View.GONE else View.VISIBLE
             createBox.visibility = if (createMode) View.VISIBLE else View.GONE
             connectTab.background = tabDrawable(selected = !createMode)
             createTab.background = tabDrawable(selected = createMode)
-            connectTab.setTextColor(if (createMode) SECONDARY else ACCENT)
-            createTab.setTextColor(if (createMode) ACCENT else SECONDARY)
+            connectTab.setTextColor(if (createMode) SECONDARY else Color.WHITE)
+            createTab.setTextColor(if (createMode) Color.WHITE else SECONDARY)
         }
         connectTab.setOnClickListener { createMode = false; refreshTabs() }
         createTab.setOnClickListener { createMode = true; refreshTabs() }
         refreshTabs()
 
-        layout.addView(primaryButton("Validar y guardar") {
+        card.addView(primaryButton("Validar y guardar") {
             val tok = tokenField.text.toString().trim()
             if (tok.isBlank()) {
                 toast("Introduce el token de GitHub.")
@@ -433,11 +550,11 @@ class MainActivity : Activity() {
         })
 
         if (store.hasConfig) {
-            layout.addView(secondaryButton("Volver sin cambiar") {
+            card.addView(secondaryButton("Volver sin cambiar") {
                 if (token != null) showMain() else showLockScreen(autoPrompt = false)
             })
         }
-
+        layout.addView(card)
         setScreen(layout)
     }
 
@@ -541,6 +658,7 @@ class MainActivity : Activity() {
                         token = tok
                         toast("Repositorio ${cfg.fullName} configurado.")
                         showMain()
+                        openHomeNoteIfNeeded()
                         if (pendingShare != null) handlePendingShare()
                         else syncNotes(auto = false)
                         checkUpdateOnce()
@@ -657,9 +775,22 @@ class MainActivity : Activity() {
         val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
-            setPadding(dp(if (compact) 10 else 16), dp(8), dp(if (compact) 10 else 16), dp(8))
+            setPadding(dp(if (compact) 10 else 16), dp(10), dp(if (compact) 10 else 16), dp(8))
         }
-        searchField = field("🔍 Buscar…", searchQuery).apply {
+        // .search-box de la PWA + botón de nota nueva.
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        searchField = field("🔍 Buscar en títulos, contenido o etiquetas…", searchQuery).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(SURFACE)
+                setStroke(dp(1), BORDER)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+                bottomMargin = dp(10)
+            }
             if (searchQuery.isNotEmpty()) setSelection(searchQuery.length)
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
@@ -670,7 +801,28 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        pane.addView(searchField)
+        searchRow.addView(searchField)
+        searchRow.addView(smallButton("➕ Nueva", primary = true) { showNewNote() }.apply {
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(10)
+        })
+        pane.addView(searchRow)
+        // .tags-bar de la PWA: Todas (n) y #etiqueta (n), activa en acento.
+        tagsBarRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+        }
+        pane.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(SURFACE)
+                setStroke(dp(1), BORDER)
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                bottomMargin = dp(12)
+            }
+            addView(tagsBarRow)
+        })
         notesAdapter = NotesAdapter(compact)
         notesList = ListView(this).apply {
             divider = null
@@ -683,16 +835,88 @@ class MainActivity : Activity() {
         return pane
     }
 
+    /** Reconstruye la barra de etiquetas con conteos, como el index de la PWA. */
+    private fun refreshTagsBar() {
+        val row = tagsBarRow ?: return
+        row.removeAllViews()
+        val all = runCatching { db.allSummaries() }.getOrElse { emptyList() }
+        val counts = all.flatMap { it.tags }.groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }
+        row.addView(tagFilterChip("Todas (${all.size})", selectedTag == null) {
+            selectedTag = null
+            refreshList()
+        })
+        for ((tag, count) in counts.take(30)) {
+            row.addView(tagFilterChip("#$tag ($count)", selectedTag == tag) {
+                selectedTag = if (selectedTag == tag) null else tag
+                refreshList()
+            })
+        }
+    }
+
+    private fun tagFilterChip(label: String, active: Boolean, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 12f
+            maxLines = 1
+            setTextColor(if (active) BG else ACCENT)
+            if (active) setTypeface(typeface, Typeface.BOLD)
+            background = pillDrawable(
+                if (active) ACCENT else Color.argb(31, 56, 189, 248),
+                Color.argb(64, 56, 189, 248)
+            )
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                rightMargin = dp(6)
+                topMargin = dp(4)
+                bottomMargin = dp(4)
+            }
+            setOnClickListener { onClick() }
+        }
+
     private fun renderReaderPlaceholder(container: LinearLayout) {
         container.removeAllViews()
         container.addView(TextView(this).apply {
-            text = "🧠\n\nSelecciona una nota de la izquierda para leerla aquí.\n" +
+            text = "🧠"
+            textSize = 44f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(40), dp(12), dp(6))
+        })
+        container.addView(TextView(this).apply {
+            text = "Selecciona una nota de la izquierda para leerla aquí.\n" +
                 "Los enlaces entre notas se abren en esta columna."
             setTextColor(MUTED)
-            textSize = 16f
+            textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(48), dp(12), dp(12))
+            setLineSpacing(0f, 1.5f)
+            setPadding(dp(12), dp(4), dp(12), dp(16))
         })
+        // Sugerencia de nota de inicio sin imponerla.
+        if (!homeNoteConfigured()) {
+            val cfg = config
+            val suggested = cfg?.let {
+                NoteEditing.suggestHomeNote(
+                    runCatching { db.allSummaries().map { n -> n.path } }
+                        .getOrElse { emptyList() },
+                    it.folder
+                )
+            }
+            if (suggested != null) {
+                val title = db.summaryByPath(suggested)?.title ?: suggested
+                container.addView(alertText(
+                    "🏠 ¿Quieres que «$title» sea tu nota de inicio al abrir la app?",
+                    "info"
+                ))
+                container.addView(primaryButton("Usar «$title» como nota de inicio") {
+                    setHomeNote(suggested)
+                    openNote(suggested)
+                })
+                container.addView(secondaryButton("No, gracias") {
+                    setHomeNote(null)
+                    renderReaderPlaceholder(container)
+                })
+            }
+        }
     }
 
     private fun statusLine(): String {
@@ -704,12 +928,16 @@ class MainActivity : Activity() {
 
     private fun refreshList() {
         val adapter = notesAdapter ?: return
-        displayedNotes = runCatching { db.search(searchQuery) }
+        val found = runCatching { db.search(searchQuery) }
             .getOrElse { e ->
                 CrashLog.record(this, "buscar notas", e)
                 emptyList()
             }
+        displayedNotes = selectedTag?.let { tag ->
+            found.filter { tag in it.tags }
+        } ?: found
         adapter.notifyDataSetChanged()
+        refreshTagsBar()
         statusText?.text = statusLine() +
             if (searchQuery.isNotBlank()) " · ${displayedNotes.size} resultados" else ""
     }
@@ -726,53 +954,63 @@ class MainActivity : Activity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val note = displayedNotes[position]
             val selected = note.path == currentPath
+            // .note-card: superficie, borde, radio 12; seleccionada en acento.
             val card = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.VERTICAL
                 setPadding(
-                    dp(if (compact) 10 else 14), dp(if (compact) 9 else 12),
-                    dp(10), dp(if (compact) 9 else 12)
+                    dp(if (compact) 12 else 18), dp(if (compact) 10 else 16),
+                    dp(if (compact) 12 else 18), dp(if (compact) 10 else 14)
                 )
                 background = GradientDrawable().apply {
                     cornerRadius = dp(12).toFloat()
                     setColor(
-                        if (selected) Color.argb(46, 56, 189, 248) else SURFACE
+                        if (selected) Color.argb(31, 56, 189, 248) else SURFACE
                     )
                     setStroke(dp(if (selected) 2 else 1), if (selected) ACCENT else BORDER)
                 }
                 layoutParams = ViewGroup.MarginLayoutParams(MATCH, WRAP).apply {
-                    bottomMargin = dp(8)
+                    bottomMargin = dp(10)
                 }
             }
-            val texts = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-            }
-            texts.addView(TextView(this@MainActivity).apply {
-                text = note.title
-                setTextColor(TEXT)
-                textSize = if (compact) 15f else 17f
+            card.addView(TextView(this@MainActivity).apply {
+                text = (if (note.path == homeNotePath()) "🏠 " else "") + note.title
+                setTextColor(Color.WHITE)
+                textSize = if (compact) 15f else 18f
                 setTypeface(typeface, Typeface.BOLD)
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, 0, 0, dp(4))
             })
-            if (note.tags.isNotEmpty()) texts.addView(tagsRow(note.tags))
-            texts.addView(TextView(this@MainActivity).apply {
-                text = note.path
+            card.addView(TextView(this@MainActivity).apply {
+                text = "📄 ${note.path}"
                 setTextColor(MUTED)
                 textSize = 12f
+                typeface = Typeface.MONOSPACE
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                setPadding(0, 0, 0, dp(4))
             })
-            card.addView(texts)
+            if (note.tags.isNotEmpty()) {
+                card.addView(tagsRow(note.tags.map { "#$it" }))
+            }
             if (!compact) {
-                card.addView(TextView(this@MainActivity).apply {
-                    text = "→"
-                    setTextColor(ACCENT)
-                    textSize = 20f
-                    setPadding(dp(8), 0, dp(2), 0)
+                // .note-card-footer con Ver / Editar como en la PWA.
+                card.addView(View(this@MainActivity).apply {
+                    setBackgroundColor(Color.argb(18, 255, 255, 255))
+                    layoutParams = LinearLayout.LayoutParams(MATCH, dp(1)).apply {
+                        topMargin = dp(10)
+                        bottomMargin = dp(10)
+                    }
                 })
+                val footer = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                }
+                footer.addView(smallButton("Ver") { openNote(note.path) })
+                footer.addView(smallButton("Editar", primary = true) {
+                    openEditor(note.path)
+                })
+                card.addView(footer)
             }
             return card
         }
@@ -781,6 +1019,10 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------- sincronizar
 
     private fun syncNotes(auto: Boolean) {
+        if (screen == "editor") {
+            if (!auto) toast("Guarda o sal del editor antes de sincronizar.")
+            return
+        }
         val cfg = config ?: return
         val tok = token ?: return
         if (syncing) return
@@ -843,6 +1085,7 @@ class MainActivity : Activity() {
                             }
                         }
                         setStatus(statusLine())
+                        checkHomeNoteAfterSync()
                         if (!auto || downloaded > 0 || deleted > 0 || skipped > 0) {
                             toast(
                                 "Sincronizado: $total notas" +
@@ -865,73 +1108,259 @@ class MainActivity : Activity() {
         statusText?.text = text
     }
 
+    // ---------------------------------------------------------- nota de inicio
+
+    private fun uiPrefs() = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+
+    private fun homeKey(): String? = config?.let {
+        NoteEditing.homeNoteKey(it.owner, it.repo, it.branch, it.folder)
+    }
+
+    /** true si Jorge ya eligió nota de inicio (o «Ninguna») para este repo. */
+    private fun homeNoteConfigured(): Boolean =
+        homeKey()?.let { uiPrefs().contains(it) } ?: false
+
+    private fun homeNotePath(): String? =
+        homeKey()?.let { uiPrefs().getString(it, null) }?.takeIf { it.isNotBlank() }
+
+    private fun setHomeNote(path: String?) {
+        val key = homeKey() ?: return
+        uiPrefs().edit().putString(key, path ?: "").apply()
+    }
+
+    /**
+     * Al desbloquear, abre la nota de inicio configurada (una vez por
+     * sesión, sin pisar una nota restaurada ni lo compartido).
+     */
+    private fun openHomeNoteIfNeeded() {
+        if (homeOpenedThisSession || currentPath != null) return
+        homeOpenedThisSession = true
+        val home = homeNotePath() ?: return
+        if (db.summaryByPath(home) != null) {
+            openNote(home)
+        }
+        // Si aún no está en caché, la sincronización de arranque la traerá
+        // y checkHomeNoteAfterSync la abrirá o avisará si ya no existe.
+    }
+
+    /** Tras sincronizar: abre la nota de inicio o avisa si desapareció. */
+    private fun checkHomeNoteAfterSync() {
+        if (homeSyncChecked) return
+        homeSyncChecked = true
+        val home = homeNotePath() ?: return
+        if (db.summaryByPath(home) == null) {
+            if (db.count() > 0) {
+                setHomeNote(null)
+                toast(
+                    "Tu nota de inicio ($home) ya no está en el repositorio. " +
+                        "Puedes elegir otra en Ajustes."
+                )
+                if (screen == "main") {
+                    currentPath = null
+                    noteHistory.clear()
+                    showMain()
+                }
+            }
+        } else if (currentPath == null && screen == "main") {
+            openNote(home)
+        }
+    }
+
+    /** Selector de nota de inicio con buscador, como el de la PWA + búsqueda. */
+    private fun showHomeNoteChooser() {
+        val summaries = runCatching { db.allSummaries() }.getOrElse { emptyList() }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(6))
+        }
+        box.addView(bodyText(
+            "Nota que se abrirá al desbloquear la app. Se guarda para este " +
+                "repositorio (${config?.fullName ?: ""})."
+        ))
+        val search = field("🔍 Buscar nota…", null)
+        box.addView(search)
+        val listView = ListView(this).apply { divider = null }
+        box.addView(listView, LinearLayout.LayoutParams(MATCH, dp(360)))
+        var shown: List<NoteSummary?> = listOf(null) + summaries
+        val adapter = object : BaseAdapter() {
+            override fun getCount(): Int = shown.size
+            override fun getItem(position: Int): NoteSummary? = shown[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val note = shown[position]
+                val current = homeNotePath()
+                return TextView(this@MainActivity).apply {
+                    text = when {
+                        note == null ->
+                            (if (current == null) "✓ " else "") + "Ninguna (lista de notas)"
+                        note.path == current -> "✓ 🏠 ${note.title}\n${note.path}"
+                        else -> "${note.title}\n${note.path}"
+                    }
+                    setTextColor(if (note?.path == current) ACCENT else TEXT)
+                    textSize = 15f
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(
+                            if (note?.path == current) {
+                                Color.argb(31, 56, 189, 248)
+                            } else Color.TRANSPARENT
+                        )
+                    }
+                }
+            }
+        }
+        listView.adapter = adapter
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                val q = s?.toString()?.trim()?.lowercase().orEmpty()
+                shown = listOf(null) + summaries.filter {
+                    q.isEmpty() || it.title.lowercase().contains(q) ||
+                        it.path.lowercase().contains(q) ||
+                        it.tags.any { t -> t.lowercase().contains(q) }
+                }
+                adapter.notifyDataSetChanged()
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val dialog = styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("🏠 Nota de inicio")
+                .setView(box)
+                .setNegativeButton("Cancelar", null)
+        )
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val chosen = shown.getOrNull(position)
+            setHomeNote(chosen?.path)
+            dialog.dismiss()
+            toast(
+                if (chosen == null) "Sin nota de inicio: se abrirá la lista."
+                else "«${chosen.title}» será tu nota de inicio."
+            )
+            showSettings()
+        }
+    }
+
     // --------------------------------------------------------------- ajustes
 
+    /** Ajustes como settings.html de la PWA: tarjeta «Configuración». */
     private fun showSettings() {
         screen = "settings"
         val cfg = config
         val layout = verticalLayout()
-        layout.addView(titleText("Ajustes"))
-        layout.addView(bodyText(
-            "Repositorio: ${cfg?.fullName ?: "—"}\n" +
+        val card = cardLayout()
+        card.addView(cardHeader(
+            "Configuración",
+            "Configuración para el usuario ${cfg?.owner ?: "—"}"
+        ))
+        card.addView(TextView(this).apply {
+            text = "Github Repo"
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(8))
+        })
+        card.addView(bodyText(
+            "Usuario: ${cfg?.owner ?: "—"}\n" +
+                "Repo: ${cfg?.repo ?: "—"}\n" +
                 "Rama: ${cfg?.branch ?: "—"}\n" +
-                "Carpeta: ${cfg?.folder?.ifBlank { "(raíz)" } ?: "—"}\n" +
+                "Carpeta de notas: ${cfg?.folder?.ifBlank { "(raíz)" } ?: "—"}\n" +
                 "Notas en caché: ${db.count()}\n" +
                 "Versión de la app: ${updateManager.currentVersionName}"
         ))
-        layout.addView(bodyText(
-            "Dos columnas: ${twoColumnModeLabel(twoColumnMode())}. " +
-                "En automático se usan dos columnas desde " +
-                "${TWO_COLUMN_MIN_WIDTH_DP}dp de ancho (horizontal); " +
-                "puedes forzarlo siempre, también en vertical."
+        // Nota inicial, como en la PWA, con buscador.
+        card.addView(formLabel("Nota Inicial (se abre al desbloquear)"))
+        val home = homeNotePath()
+        val homeTitle = home?.let { db.summaryByPath(it)?.title }
+        card.addView(bodyText(
+            when {
+                home != null && homeTitle != null -> "🏠 $homeTitle ($home)"
+                home != null -> "🏠 $home (aún no sincronizada)"
+                homeNoteConfigured() -> "Ninguna: se abre la lista de notas."
+                else -> "Sin configurar todavía."
+            }
         ))
-        layout.addView(secondaryButton("▦ Dos columnas: ${twoColumnModeLabel(twoColumnMode())}") {
+        if (!homeNoteConfigured() && cfg != null) {
+            val suggested = NoteEditing.suggestHomeNote(
+                runCatching { db.allSummaries().map { it.path } }
+                    .getOrElse { emptyList() },
+                cfg.folder
+            )
+            if (suggested != null) {
+                val title = db.summaryByPath(suggested)?.title ?: suggested
+                card.addView(alertText(
+                    "Sugerida por su nombre: «$title» ($suggested). " +
+                        "No se aplica hasta que tú la elijas.",
+                    "info"
+                ))
+            }
+        }
+        card.addView(secondaryButton("🏠 Elegir nota de inicio…") {
+            showHomeNoteChooser()
+        })
+        card.addView(formLabel("Dos columnas"))
+        card.addView(bodyText(
+            "Ahora: ${twoColumnModeLabel(twoColumnMode())}. En automático se " +
+                "usan dos columnas desde ${TWO_COLUMN_MIN_WIDTH_DP}dp de ancho " +
+                "(horizontal); puedes forzarlo siempre, también en vertical."
+        ))
+        card.addView(secondaryButton("▦ Dos columnas: ${twoColumnModeLabel(twoColumnMode())}") {
             showTwoColumnChooser()
         })
-        layout.addView(primaryButton("⟳ Sincronizar ahora") {
+        card.addView(primaryButton("⟳ Sincronizar ahora") {
             showMain()
             syncNotes(auto = false)
         })
-        layout.addView(secondaryButton("Cambiar repositorio o token") { showSetupForm(null) })
-        layout.addView(secondaryButton("Buscar actualización") {
+        card.addView(secondaryButton("Cambiar repositorio o token") { showSetupForm(null) })
+        card.addView(secondaryButton("Buscar actualización") {
             updateManager.checkForUpdate(manual = true)
         })
-        layout.addView(secondaryButton("Borrar credenciales y caché") {
+        card.addView(dangerButton("Borrar credenciales y caché") {
             styledDialog(AlertDialog.Builder(this)
                 .setTitle("Borrar credenciales y caché")
                 .setMessage(
-                    "Se eliminarán el token guardado y las notas en caché de " +
-                        "este dispositivo. Tus notas en GitHub no se tocan."
+                    "Se eliminarán el token guardado, las notas en caché y " +
+                        "los borradores de este dispositivo. Tus notas en " +
+                        "GitHub no se tocan."
                 )
                 .setPositiveButton("Borrar") { _, _ ->
                     store.clear()
                     db.clearAll()
+                    clearAllDrafts()
                     config = null
                     token = null
+                    currentPath = null
+                    noteHistory.clear()
+                    homeOpenedThisSession = false
                     showSetupForm(null)
                 }
                 .setNegativeButton("Cancelar", null))
         })
         val lastError = CrashLog.read(this)
-        layout.addView(bodyText(
+        card.addView(formLabel("Último error"))
+        card.addView(bodyText(
             if (lastError.isNullOrBlank()) {
-                "Último error: ninguno registrado."
+                "Ninguno registrado."
             } else {
-                "Último error registrado (puedes copiarlo y pasarlo para " +
-                    "diagnosticar un cierre):"
+                "Registrado (puedes copiarlo y pasarlo para diagnosticar un cierre):"
             }
         ))
         if (!lastError.isNullOrBlank()) {
-            layout.addView(TextView(this).apply {
+            card.addView(TextView(this).apply {
                 text = lastError
-                setTextColor(SECONDARY)
+                setTextColor(SOFT)
                 textSize = 12f
                 typeface = Typeface.MONOSPACE
                 setTextIsSelectable(true)
-                background = roundedSurface()
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(INPUT_BG)
+                    setStroke(dp(1), BORDER)
+                }
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             })
-            layout.addView(secondaryButton("Copiar último error") {
+            card.addView(secondaryButton("Copiar último error") {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
                     as? ClipboardManager
                 clipboard?.setPrimaryClip(
@@ -939,11 +1368,12 @@ class MainActivity : Activity() {
                 )
                 toast("Último error copiado.")
             })
-            layout.addView(secondaryButton("Borrar último error") {
+            card.addView(secondaryButton("Borrar último error") {
                 CrashLog.clear(this)
                 showSettings()
             })
         }
+        layout.addView(card)
         layout.addView(secondaryButton("← Volver a las notas") {
             if (token != null) showMain() else showLockScreen(autoPrompt = false)
         })
@@ -1126,7 +1556,13 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Renderiza el lector dentro de [container]. Nunca debe cerrar la app. */
+    /**
+     * Lector como note_view.html de la PWA: barra .note-view-bar (📝 título
+     * (ruta), ✏️ editar en acento, ℹ️▾ detalles), cajón de detalles
+     * #111a28 (fecha, ID, etiquetas, eliminar, nota de inicio), contenido
+     * .org-content sin caja exterior y panel de backlinks .backlinks-container.
+     * Nunca debe cerrar la app.
+     */
     private fun renderReaderInto(container: LinearLayout, path: String) {
         container.removeAllViews()
         val note = runCatching { db.noteByPath(path) }.getOrElse { e ->
@@ -1134,74 +1570,239 @@ class MainActivity : Activity() {
             null
         }
         if (note == null) {
-            container.addView(errorText("No se pudo leer la nota de la caché: $path"))
+            container.addView(alertText("No se pudo leer la nota de la caché: $path", "error"))
             return
         }
-        val header = LinearLayout(this).apply {
+        val isHome = homeNotePath() == path
+        // --- .note-view-bar
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(SURFACE)
+                setStroke(dp(1), BORDER)
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                bottomMargin = dp(14)
+            }
+        }
+        val mainRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(10), dp(8))
         }
-        header.addView(iconButton("←", "Volver") { goBack() })
-        header.addView(TextView(this).apply {
-            text = note.title
-            setTextColor(TEXT)
-            textSize = 22f
+        if (!isTwoColumn()) mainRow.addView(iconButton("←", "Volver") { goBack() })
+        mainRow.addView(TextView(this).apply {
+            text = "📝 ${note.title}" + if (isHome) "  🏠" else ""
+            setTextColor(Color.WHITE)
+            textSize = 15f
             setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         })
-        container.addView(header)
-        if (note.tags.isNotEmpty()) container.addView(tagsRow(note.tags))
-        container.addView(bodyText(note.path))
+        mainRow.addView(TextView(this).apply {
+            text = "(${note.path})"
+            setTextColor(MUTED)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        // ✏️ .note-view-edit-btn: cuadrado acento.
+        mainRow.addView(Button(this).apply {
+            text = "✏️"
+            contentDescription = "Editar nota"
+            textSize = 15f
+            minWidth = dp(40)
+            minHeight = dp(38)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ACCENT)
+            }
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                leftMargin = dp(6)
+            }
+            setOnClickListener { openEditor(path) }
+        })
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(DRAWER_BG)
+            setPadding(dp(14), dp(10), dp(14), dp(12))
+            visibility = View.GONE
+        }
+        val toggle = Button(this).apply {
+            text = "ℹ️ ▾"
+            contentDescription = "Detalles de la nota"
+            setTextColor(TEXT)
+            textSize = 13f
+            minWidth = 0
+            minHeight = dp(38)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(TERTIARY)
+                setStroke(dp(1), BORDER)
+            }
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                leftMargin = dp(6)
+            }
+        }
+        toggle.setOnClickListener {
+            val open = details.visibility != View.VISIBLE
+            details.visibility = if (open) View.VISIBLE else View.GONE
+            toggle.text = if (open) "ℹ️ ▴" else "ℹ️ ▾"
+        }
+        mainRow.addView(toggle)
+        bar.addView(mainRow)
+        // --- cajón de detalles
+        val date = Regex("""(?im)^#\+date:\s*<?([0-9]{4}-[0-9]{2}-[0-9]{2})""")
+            .find(note.content)?.groupValues?.get(1)
+        if (date != null) {
+            details.addView(bodyText("📅 $date"))
+        }
+        if (!note.noteId.isNullOrBlank()) {
+            details.addView(TextView(this).apply {
+                text = "ID: ${note.noteId}"
+                setTextColor(Color.parseColor("#93c5fd"))
+                textSize = 12f
+                typeface = Typeface.MONOSPACE
+                setTextIsSelectable(true)
+                setPadding(0, dp(2), 0, dp(6))
+            })
+        }
+        if (note.tags.isNotEmpty()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            for (tag in note.tags.take(8)) {
+                row.addView(tagFilterChip("#$tag", selectedTag == tag) {
+                    selectedTag = if (selectedTag == tag) null else tag
+                    if (isTwoColumn()) refreshList() else {
+                        currentPath = null
+                        noteHistory.clear()
+                        showMain()
+                    }
+                })
+            }
+            details.addView(HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(row)
+            })
+        }
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(6), 0, 0)
+        }
+        actions.addView(smallButton(
+            if (isHome) "🏠 Nota de inicio" else "🏠 Usar como nota de inicio"
+        ) {
+            setHomeNote(path)
+            toast("«${note.title}» será tu nota de inicio.")
+            renderReaderInto(container, path)
+            notesAdapter?.notifyDataSetChanged()
+        })
+        actions.addView(smallButton("🗑️ Eliminar", danger = true) {
+            confirmDeleteNote(note)
+        })
+        details.addView(actions)
+        bar.addView(details)
+        container.addView(bar)
+
         if (note.contentTruncated) {
-            container.addView(errorText(
-                "Nota muy grande: se muestran los primeros " +
-                    "${NotesDb.MAX_CONTENT_CHARS / 1000} 000 caracteres."
+            container.addView(alertText(
+                "⚠️ Nota muy grande: se muestran los primeros " +
+                    "${NotesDb.MAX_CONTENT_CHARS / 1000} 000 caracteres y no se " +
+                    "puede editar desde la app para no perder el resto.",
+                "error"
             ))
         }
         val rendered: CharSequence = try {
             renderOrg(note)
         } catch (e: Exception) {
-            // Defensa: si el render falla con una nota concreta, se muestra
-            // el texto tal cual en vez de cerrar la app, y queda registrado.
             CrashLog.record(this, "renderizar nota $path", e)
             note.content.take(50_000)
         } catch (e: OutOfMemoryError) {
             CrashLog.record(this, "renderizar nota $path (memoria)", e)
             note.content.take(20_000)
         }
+        // .org-content: sin caja, texto #e2e8f0, interlineado 1.6.
         container.addView(TextView(this).apply {
             text = rendered
-            setTextColor(Color.parseColor("#e2e8f0"))
-            textSize = 16f
-            setLineSpacing(0f, 1.35f)
+            setTextColor(BODY)
+            textSize = 15f
+            setLineSpacing(0f, 1.55f)
             movementMethod = LinkMovementMethod.getInstance()
             highlightColor = Color.TRANSPARENT
-            background = roundedSurface()
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(2), dp(2), dp(2), dp(10))
         })
+        // --- .backlinks-container
         val backlinks = runCatching { db.backlinks(note) }.getOrElse { e ->
             CrashLog.record(this, "backlinks de $path", e)
             emptyList()
         }
-        if (backlinks.isNotEmpty()) {
-            container.addView(TextView(this).apply {
-                text = "Backlinks (${backlinks.size})"
-                setTextColor(ROAM_LIGHT)
-                textSize = 18f
-                setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, dp(20), 0, dp(6))
-            })
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedSurface()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(14)
+            }
+        }
+        panel.addView(TextView(this).apply {
+            text = "🔗 Notas que enlazan aquí (${backlinks.size} Backlinks)"
+            setTextColor(Color.parseColor("#d8b4fe"))
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(10))
+        })
+        if (backlinks.isEmpty()) {
+            panel.addView(bodyText(
+                "Ninguna otra nota enlaza actualmente a este nodo mediante " +
+                    "su ID de Org-Roam."
+            ))
+        } else {
             for (backlink in backlinks.take(MAX_BACKLINKS_SHOWN)) {
-                container.addView(secondaryButton("↩ ${backlink.title}") {
-                    openNote(backlink.path)
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(BG)
+                        setStroke(dp(1), BORDER)
+                    }
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                        bottomMargin = dp(8)
+                    }
+                    setOnClickListener { openNote(backlink.path) }
+                }
+                card.addView(TextView(this).apply {
+                    text = backlink.title
+                    setTextColor(Color.WHITE)
+                    textSize = 15f
+                    setTypeface(typeface, Typeface.BOLD)
                 })
+                card.addView(TextView(this).apply {
+                    text = "📄 ${backlink.path}"
+                    setTextColor(MUTED)
+                    textSize = 12f
+                    typeface = Typeface.MONOSPACE
+                    setPadding(0, dp(2), 0, dp(2))
+                })
+                if (backlink.tags.isNotEmpty()) {
+                    card.addView(tagsRow(backlink.tags.map { "#$it" }))
+                }
+                panel.addView(card)
             }
             if (backlinks.size > MAX_BACKLINKS_SHOWN) {
-                container.addView(bodyText(
+                panel.addView(bodyText(
                     "…y ${backlinks.size - MAX_BACKLINKS_SHOWN} backlinks más."
                 ))
             }
         }
+        container.addView(panel)
     }
 
     private fun goBack() {
@@ -1229,7 +1830,11 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (screen == "main" && (noteHistory.isNotEmpty() || currentPath != null)) {
+        if (screen == "editor") {
+            confirmLeaveEditor { leaveEditorToReader() }
+        } else if (screen == "new") {
+            showMain()
+        } else if (screen == "main" && (noteHistory.isNotEmpty() || currentPath != null)) {
             goBack()
         } else if (screen == "settings" || screen == "share") {
             if (token != null) showMain() else super.onBackPressed()
@@ -1282,7 +1887,7 @@ class MainActivity : Activity() {
                         block.add(lines[i])
                         i++
                     }
-                    appendBlock(out, block.joinToString("\n"))
+                    appendBlock(out, block.joinToString("\n"), kind)
                 }
                 trimmed.startsWith("#+") -> Unit // keywords: title, filetags, date…
                 trimmed.startsWith("|") -> {
@@ -1356,13 +1961,27 @@ class MainActivity : Activity() {
         return out.trimEnd()
     }
 
-    private fun appendBlock(out: SpannableStringBuilder, text: String) {
+    private fun appendBlock(
+        out: SpannableStringBuilder, text: String, kind: String = "src"
+    ) {
         if (text.isEmpty()) return
         val start = out.length
         out.append(text).append("\n")
-        safeSpan(out, TypefaceSpan("monospace"), start, out.length)
-        safeSpan(out, BackgroundColorSpan(CODE_BG), start, out.length)
-        safeSpan(out, RelativeSizeSpan(0.9f), start, out.length)
+        if (kind.equals("quote", true)) {
+            // Cita de org.css: cursiva sobre fondo azul tenue.
+            safeSpan(out, StyleSpan(Typeface.ITALIC), start, out.length)
+            safeSpan(out, ForegroundColorSpan(SOFT), start, out.length)
+            safeSpan(
+                out,
+                BackgroundColorSpan(Color.argb(13, 56, 189, 248)),
+                start, out.length
+            )
+        } else {
+            // Bloque de código/tabla: monoespaciado sobre #0b1120.
+            safeSpan(out, TypefaceSpan("monospace"), start, out.length)
+            safeSpan(out, BackgroundColorSpan(CODE_BG), start, out.length)
+            safeSpan(out, RelativeSizeSpan(0.9f), start, out.length)
+        }
     }
 
     /** Inline: enlaces [[...]], *negrita*, /cursiva/, ~código~, =código=, _subrayado_. */
@@ -1498,6 +2117,851 @@ class MainActivity : Activity() {
         }
     }
 
+    // ------------------------------------------------- edición (fase 2)
+
+    private fun draftPrefs() =
+        getSharedPreferences(PREFS_DRAFTS, Context.MODE_PRIVATE)
+
+    private fun draftKey(path: String): String =
+        (config?.let { "${it.owner}/${it.repo}@${it.branch}" } ?: "") + "|" + path
+
+    private fun saveDraft(path: String, text: String, baseSha: String) {
+        draftPrefs().edit()
+            .putString(draftKey(path), text)
+            .putString(draftKey(path) + "::sha", baseSha)
+            .apply()
+    }
+
+    private fun loadDraft(path: String): Pair<String, String>? {
+        val text = draftPrefs().getString(draftKey(path), null) ?: return null
+        val sha = draftPrefs().getString(draftKey(path) + "::sha", "") ?: ""
+        return text to sha
+    }
+
+    private fun clearDraft(path: String) {
+        draftPrefs().edit()
+            .remove(draftKey(path))
+            .remove(draftKey(path) + "::sha")
+            .apply()
+    }
+
+    private fun clearAllDrafts() {
+        draftPrefs().edit().clear().apply()
+    }
+
+    private fun editorDirty(): Boolean {
+        val field = editorField ?: return false
+        return screen == "editor" &&
+            NoteEditing.isDirty(editorOriginal, field.text.toString())
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Borrador persistente: si la app muere editando, no se pierde texto.
+        val path = editingPath
+        val field = editorField
+        if (screen == "editor" && path != null && field != null && editorDirty()) {
+            saveDraft(path, field.text.toString(), editorBaseSha)
+        }
+    }
+
+    /** Abre el editor de una nota, ofreciendo recuperar un borrador previo. */
+    private fun openEditor(path: String) {
+        if (token == null) {
+            toast("Desbloquea primero con tu huella.")
+            return
+        }
+        val note = runCatching { db.noteByPath(path) }.getOrNull()
+        if (note == null) {
+            toast("Nota no encontrada en la caché: $path")
+            return
+        }
+        if (note.contentTruncated) {
+            styledDialog(
+                AlertDialog.Builder(this)
+                    .setTitle("Nota demasiado grande para editar aquí")
+                    .setMessage(
+                        "Esta nota supera los ${NotesDb.MAX_CONTENT_CHARS / 1000} 000 " +
+                            "caracteres que la app carga para leerla. Editar una " +
+                            "versión recortada perdería el resto al guardar, así " +
+                            "que la edición está bloqueada en la app. Edítala " +
+                            "desde Emacs o la web de GitHub."
+                    )
+                    .setPositiveButton("Entendido", null)
+            )
+            return
+        }
+        val draft = loadDraft(path)
+        if (draft != null && draft.first != note.content) {
+            styledDialog(
+                AlertDialog.Builder(this)
+                    .setTitle("Borrador sin guardar")
+                    .setMessage(
+                        "Hay un borrador local de «${note.title}» que no llegó " +
+                            "a guardarse en GitHub. ¿Quieres recuperarlo?"
+                    )
+                    .setPositiveButton("Recuperar borrador") { _, _ ->
+                        showEditor(path, note.title, draft.first, note.content, draft.second.ifBlank { note.sha })
+                    }
+                    .setNegativeButton("Descartar borrador") { _, _ ->
+                        clearDraft(path)
+                        showEditor(path, note.title, note.content, note.content, note.sha)
+                    }
+                    .setNeutralButton("Cancelar", null)
+            )
+        } else {
+            showEditor(path, note.title, note.content, note.content, note.sha)
+        }
+    }
+
+    /**
+     * Editor como note_edit.html: barra .note-edit-bar (📝 título (ruta),
+     * 💾 guardar en acento, 🛠️▾ herramientas), cajón con la toolbar de la
+     * PWA y área monoespaciada sobre #0b1120 con borde y radio 12.
+     */
+    private fun showEditor(
+        path: String, title: String, initialText: String,
+        originalText: String, baseSha: String
+    ) {
+        screen = "editor"
+        editingPath = path
+        editorOriginal = originalText
+        editorBaseSha = baseSha
+        editorTitle = title
+        editorSaving = false
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+        }
+        root.addView(appHeader())
+
+        // .note-edit-bar
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(SURFACE)
+        }
+        val mainRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(10), dp(8))
+        }
+        mainRow.addView(iconButton("←", "Volver") { confirmLeaveEditor { leaveEditorToReader() } })
+        mainRow.addView(TextView(this).apply {
+            text = "📝 $title"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        mainRow.addView(TextView(this).apply {
+            text = "($path)"
+            setTextColor(MUTED)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        editorStatus = TextView(this).apply {
+            setTextColor(Color.parseColor("#f59e0b"))
+            textSize = 12f
+            maxLines = 1
+            setPadding(dp(6), 0, dp(2), 0)
+        }
+        mainRow.addView(editorStatus)
+        // 💾 .note-edit-save-btn
+        mainRow.addView(Button(this).apply {
+            text = "💾"
+            contentDescription = "Guardar cambios en GitHub"
+            textSize = 15f
+            minWidth = dp(40)
+            minHeight = dp(38)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ACCENT)
+            }
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                leftMargin = dp(6)
+            }
+            setOnClickListener { saveEditor() }
+        })
+        val toolsDrawer = buildEditorToolbar()
+        toolsDrawer.visibility = View.GONE
+        val toggle = Button(this).apply {
+            text = "🛠️ ▾"
+            contentDescription = "Herramientas de edición"
+            setTextColor(TEXT)
+            textSize = 13f
+            minWidth = 0
+            minHeight = dp(38)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(TERTIARY)
+                setStroke(dp(1), BORDER)
+            }
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                leftMargin = dp(6)
+            }
+        }
+        toggle.setOnClickListener {
+            val open = toolsDrawer.visibility != View.VISIBLE
+            toolsDrawer.visibility = if (open) View.VISIBLE else View.GONE
+            toggle.text = if (open) "🛠️ ▴" else "🛠️ ▾"
+        }
+        mainRow.addView(toggle)
+        bar.addView(mainRow)
+        bar.addView(toolsDrawer)
+        bar.addView(View(this).apply {
+            setBackgroundColor(BORDER)
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
+        })
+        root.addView(bar)
+
+        // .editor-pane + .editor-textarea
+        val pane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(INPUT_BG)
+                setStroke(dp(1), BORDER)
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
+                leftMargin = dp(12)
+                rightMargin = dp(12)
+                topMargin = dp(12)
+                bottomMargin = dp(12)
+            }
+        }
+        editorField = EditText(this).apply {
+            setText(initialText)
+            setTextColor(TEXT)
+            setHintTextColor(MUTED)
+            hint = "Escribe tu nota en Org…"
+            textSize = 14f
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(0f, 1.5f)
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = null
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(MATCH, MATCH)
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) {
+                    updateEditorStatus()
+                    val current = s?.toString().orEmpty()
+                    if (NoteEditing.isDirty(editorOriginal, current)) {
+                        saveDraft(path, current, editorBaseSha)
+                    } else {
+                        clearDraft(path)
+                    }
+                }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        pane.addView(editorField)
+        root.addView(pane)
+        applySystemBarInsets(root)
+        setContentView(root)
+        updateEditorStatus()
+        editorField?.post {
+            editorField?.requestFocus()
+            val len = editorField?.text?.length ?: 0
+            editorField?.setSelection(len.coerceAtMost(initialText.length))
+        }
+    }
+
+    private fun updateEditorStatus() {
+        editorStatus?.text = when {
+            editorSaving -> "Guardando…"
+            editorDirty() -> "● sin guardar"
+            else -> ""
+        }
+    }
+
+    /** Toolbar de la PWA en dos filas, sobre cajón #111a28. */
+    private fun buildEditorToolbar(): LinearLayout {
+        val drawer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(DRAWER_BG)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        fun toolRow(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun tool(label: String, roam: Boolean = false, action: () -> Unit): Button =
+            Button(this).apply {
+                text = label
+                textSize = 13f
+                isAllCaps = false
+                minWidth = 0
+                minHeight = 0
+                if (roam) {
+                    setTextColor(Color.parseColor("#d8b4fe"))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(Color.argb(31, 168, 85, 247))
+                        setStroke(dp(1), Color.argb(102, 168, 85, 247))
+                    }
+                } else {
+                    setTextColor(TEXT)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(1), Color.TRANSPARENT)
+                    }
+                }
+                setPadding(dp(9), dp(6), dp(9), dp(6))
+                layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                    rightMargin = dp(2)
+                }
+                setOnClickListener { action() }
+            }
+        fun sep(): TextView = TextView(this).apply {
+            text = "|"
+            setTextColor(BORDER)
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        val row1 = toolRow()
+        row1.addView(tool("* H1") { applyEdit { t, s, _ -> NoteEditing.insertHeading(t, s, 1) } })
+        row1.addView(tool("** H2") { applyEdit { t, s, _ -> NoteEditing.insertHeading(t, s, 2) } })
+        row1.addView(tool("*** H3") { applyEdit { t, s, _ -> NoteEditing.insertHeading(t, s, 3) } })
+        row1.addView(sep())
+        row1.addView(tool("B") { applyEdit { t, s, e -> NoteEditing.wrapFormat(t, s, e, "*") } })
+        row1.addView(tool("I") { applyEdit { t, s, e -> NoteEditing.wrapFormat(t, s, e, "/") } })
+        row1.addView(tool("~C~") { applyEdit { t, s, e -> NoteEditing.wrapFormat(t, s, e, "~") } })
+        row1.addView(sep())
+        row1.addView(tool("📑 TOC") { applyEdit { t, s, _ -> NoteEditing.insertToc(t, s) } })
+        drawer.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row1)
+        })
+        val row2 = toolRow()
+        row2.addView(tool("🖥️ Código") { applyEdit { t, s, _ -> NoteEditing.insertCodeBlock(t, s) } })
+        row2.addView(tool("☑️ Tarea") { applyEdit { t, s, _ -> NoteEditing.insertTask(t, s) } })
+        row2.addView(tool("🌐 Web") { showWebLinkDialog() })
+        row2.addView(tool("🔗 Nota Org", roam = true) { showLinkPicker() })
+        drawer.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row2)
+        })
+        return drawer
+    }
+
+    private fun applyEdit(
+        transform: (text: String, selStart: Int, selEnd: Int) -> NoteEditing.EditResult
+    ) {
+        val field = editorField ?: return
+        val result = runCatching {
+            transform(
+                field.text.toString(),
+                field.selectionStart.coerceAtLeast(0),
+                field.selectionEnd.coerceAtLeast(0)
+            )
+        }.getOrElse { e ->
+            CrashLog.record(this, "herramienta de edición", e)
+            return
+        }
+        field.setText(result.text)
+        field.setSelection(result.cursor.coerceIn(0, result.text.length))
+        field.requestFocus()
+    }
+
+    /** Selector de nota para insertar [[id:…][título]], como el modal PWA. */
+    private fun showLinkPicker() {
+        val summaries = runCatching { db.allSummaries() }.getOrElse { emptyList() }
+            .filter { !it.noteId.isNullOrBlank() && it.path != editingPath }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(6))
+        }
+        val search = field("Escribe para buscar por título o etiqueta…", null)
+        box.addView(search)
+        val listView = ListView(this).apply { divider = null }
+        box.addView(listView, LinearLayout.LayoutParams(MATCH, dp(340)))
+        var shown = summaries
+        val adapter = object : BaseAdapter() {
+            override fun getCount(): Int = shown.size
+            override fun getItem(position: Int): NoteSummary = shown[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val note = shown[position]
+                return TextView(this@MainActivity).apply {
+                    text = "🔗 ${note.title}\n${note.path}"
+                    setTextColor(TEXT)
+                    textSize = 15f
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                }
+            }
+        }
+        listView.adapter = adapter
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                val q = s?.toString()?.trim()?.lowercase().orEmpty()
+                shown = summaries.filter {
+                    q.isEmpty() || it.title.lowercase().contains(q) ||
+                        it.tags.any { t -> t.lowercase().contains(q) }
+                }
+                adapter.notifyDataSetChanged()
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val dialog = styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("🔗 Insertar Enlace a Nota Org-Roam")
+                .setView(box)
+                .setNegativeButton("Cerrar", null)
+        )
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val chosen = shown.getOrNull(position) ?: return@setOnItemClickListener
+            val id = chosen.noteId ?: return@setOnItemClickListener
+            dialog.dismiss()
+            applyEdit { t, s, _ -> NoteEditing.insertOrgLink(t, s, id, chosen.title) }
+        }
+    }
+
+    private fun showWebLinkDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(6))
+        }
+        box.addView(formLabel("Dirección URL *"))
+        val urlField = field("https://ejemplo.com", null)
+        box.addView(urlField)
+        box.addView(formLabel("Texto visible del enlace"))
+        val labelField = field("Ej: Documentación oficial", null)
+        box.addView(labelField)
+        styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("🌐 Insertar Enlace Web")
+                .setView(box)
+                .setPositiveButton("Insertar Enlace") { _, _ ->
+                    val url = urlField.text.toString().trim()
+                    if (url.isBlank()) {
+                        toast("Introduce una dirección URL.")
+                    } else {
+                        applyEdit { t, s, _ ->
+                            NoteEditing.insertWebLink(
+                                t, s, url, labelField.text.toString()
+                            )
+                        }
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+        )
+    }
+
+    /**
+     * Guarda en GitHub con el SHA base. Conflicto (409/422): diálogo con
+     * recargar remota / sobrescribir / seguir editando. Sin conexión: el
+     * borrador queda guardado localmente y se puede reintentar.
+     */
+    private fun saveEditor(overwrite: Boolean = false) {
+        val cfg = config ?: return
+        val tok = token ?: return
+        val path = editingPath ?: return
+        val field = editorField ?: return
+        if (editorSaving) return
+        val content = field.text.toString()
+        editorSaving = true
+        updateEditorStatus()
+        Thread {
+            val result = runCatching {
+                val api = GitHubApi(tok)
+                val sha = if (overwrite) {
+                    api.getFile(cfg.owner, cfg.repo, path, cfg.branch)?.sha
+                } else {
+                    editorBaseSha.takeIf { it.isNotBlank() }
+                }
+                val newSha = api.putFile(
+                    cfg.owner, cfg.repo, path, cfg.branch, content,
+                    "Update note: $editorTitle", sha
+                )
+                // SHA definitivo: el de la respuesta o releyendo el fichero.
+                newSha ?: api.getFile(cfg.owner, cfg.repo, path, cfg.branch)?.sha
+                    ?: sha ?: ""
+            }
+            runOnUiThread {
+                editorSaving = false
+                if (!alive()) return@runOnUiThread
+                result.fold(
+                    onSuccess = { newSha ->
+                        val meta = OrgParser.parse(path, content)
+                        db.upsert(
+                            Note(
+                                path = path,
+                                sha = newSha,
+                                title = meta.title,
+                                noteId = meta.noteId,
+                                tags = meta.tags,
+                                content = content,
+                                outgoingIds = meta.outgoingIds,
+                                outgoingFiles = meta.outgoingFiles
+                            )
+                        )
+                        clearDraft(path)
+                        editorOriginal = content
+                        editorBaseSha = newSha
+                        toast("Nota guardada en GitHub.")
+                        leaveEditorToReader()
+                    },
+                    onFailure = { e ->
+                        updateEditorStatus()
+                        saveDraft(path, content, editorBaseSha)
+                        if (e is GitHubException && NoteEditing.isConflict(e.code)) {
+                            showConflictDialog(path)
+                        } else {
+                            CrashLog.record(this, "guardar nota $path", e)
+                            toast(
+                                (e.message ?: "No se pudo guardar.") +
+                                    " Tu borrador queda guardado en el móvil; " +
+                                    "pulsa 💾 para reintentar."
+                            )
+                        }
+                    }
+                )
+            }
+        }.start()
+    }
+
+    private fun showConflictDialog(path: String) {
+        styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("⚠️ Conflicto al guardar")
+                .setMessage(
+                    "La nota cambió en GitHub desde que la abriste (quizá " +
+                        "desde Emacs o la PWA). Tu texto sigue aquí y en el " +
+                        "borrador local; no se ha perdido nada.\n\n" +
+                        "¿Qué quieres hacer?"
+                )
+                .setPositiveButton("Sobrescribir con lo mío") { _, _ ->
+                    saveEditor(overwrite = true)
+                }
+                .setNeutralButton("Seguir editando", null)
+                .setNegativeButton("Recargar versión remota") { _, _ ->
+                    confirmReloadRemote(path)
+                }
+        )
+    }
+
+    private fun confirmReloadRemote(path: String) {
+        styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("Recargar versión remota")
+                .setMessage(
+                    "Se descartará tu texto local sin guardar y se cargará " +
+                        "la versión actual de GitHub. ¿Seguro?"
+                )
+                .setPositiveButton("Descartar lo mío") { _, _ -> reloadRemote(path) }
+                .setNegativeButton("Cancelar", null)
+        )
+    }
+
+    private fun reloadRemote(path: String) {
+        val cfg = config ?: return
+        val tok = token ?: return
+        editorSaving = true
+        updateEditorStatus()
+        Thread {
+            val result = runCatching {
+                GitHubApi(tok).getFile(cfg.owner, cfg.repo, path, cfg.branch)
+                    ?: throw GitHubException(404, "La nota ya no existe en GitHub.")
+            }
+            runOnUiThread {
+                editorSaving = false
+                if (!alive()) return@runOnUiThread
+                result.fold(
+                    onSuccess = { remote ->
+                        val meta = OrgParser.parse(path, remote.content)
+                        db.upsert(
+                            Note(
+                                path = path, sha = remote.sha, title = meta.title,
+                                noteId = meta.noteId, tags = meta.tags,
+                                content = remote.content,
+                                outgoingIds = meta.outgoingIds,
+                                outgoingFiles = meta.outgoingFiles
+                            )
+                        )
+                        clearDraft(path)
+                        toast("Versión remota cargada.")
+                        showEditor(path, meta.title, remote.content, remote.content, remote.sha)
+                    },
+                    onFailure = { e ->
+                        updateEditorStatus()
+                        toast(e.message ?: "No se pudo recargar la nota.")
+                    }
+                )
+            }
+        }.start()
+    }
+
+    private fun leaveEditorCleanup() {
+        editingPath = null
+        editorField = null
+        editorStatus = null
+    }
+
+    private fun leaveEditorToReader() {
+        val path = editingPath
+        leaveEditorCleanup()
+        if (path != null && db.summaryByPath(path) != null) {
+            if (noteHistory.lastOrNull() != path) noteHistory.add(path)
+            currentPath = path
+        }
+        showMain()
+    }
+
+    /** Aviso al salir del editor con cambios sin guardar. */
+    private fun confirmLeaveEditor(onLeave: () -> Unit) {
+        if (!editorDirty()) {
+            onLeave()
+            return
+        }
+        val path = editingPath
+        val text = editorField?.text?.toString().orEmpty()
+        styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("Cambios sin guardar")
+                .setMessage(
+                    "Tienes cambios sin guardar en GitHub. El borrador " +
+                        "queda guardado en el móvil y podrás recuperarlo al " +
+                        "volver a editar la nota."
+                )
+                .setPositiveButton("Guardar ahora") { _, _ -> saveEditor() }
+                .setNeutralButton("Seguir editando", null)
+                .setNegativeButton("Salir sin guardar") { _, _ ->
+                    if (path != null) saveDraft(path, text, editorBaseSha)
+                    onLeave()
+                }
+        )
+    }
+
+    // ------------------------------------------------------------ nota nueva
+
+    /** Nueva nota como note_new.html de la PWA, con vista previa. */
+    private fun showNewNote() {
+        if (token == null) {
+            toast("Desbloquea primero con tu huella.")
+            return
+        }
+        screen = "new"
+        val cfg = config
+        val layout = verticalLayout()
+        layout.addView(smallButton("← Cancelar") { showMain() })
+        val card = cardLayout()
+        card.addView(cardHeader("➕ Crear Nueva Nota Org-Roam"))
+        card.addView(formLabel("Título de la Nota *"))
+        val titleField = field("Ej: Docker Compose Avanzado", null)
+        card.addView(titleField)
+        card.addView(bodyText(
+            "Se creará con un identificador único :ID: (UUID v4) compatible con Org-Roam."
+        ))
+        card.addView(formLabel("Etiquetas (Opcional)"))
+        val tagsField = field("Ej: apps, docker, devops", null)
+        card.addView(tagsField)
+        card.addView(bodyText(
+            "Separadas por comas o espacios. Se guardarán en el encabezado #+filetags."
+        ))
+        card.addView(formLabel("Nombre del Archivo .org"))
+        val filenameField = field("auto-generado-del-titulo.org", null)
+        card.addView(filenameField)
+        card.addView(bodyText(
+            "Se guardará en la carpeta configurada: " +
+                (cfg?.folder?.takeIf { it.isNotBlank() }?.let { "$it/" } ?: "/ (raíz)")
+        ))
+        card.addView(formLabel("Vista Previa de la Estructura Org-Roam Generada"))
+        val preview = TextView(this).apply {
+            setTextColor(ACCENT)
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(INPUT_BG)
+                setStroke(dp(1), BORDER)
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        card.addView(preview)
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        var filenameManual = false
+        fun refreshPreview() {
+            val title = titleField.text.toString().trim()
+            if (!filenameManual) {
+                filenameField.setText(
+                    if (title.isBlank()) "" else NoteEditing.slugify(title) + ".org"
+                )
+            }
+            preview.text = NoteEditing.newNoteTemplate(
+                title.ifBlank { "(Título)" },
+                NoteEditing.parseTags(tagsField.text.toString()),
+                "(se generará un UUID único v4)",
+                today
+            )
+        }
+        titleField.addTextChangedListener(simpleWatcher { refreshPreview() })
+        tagsField.addTextChangedListener(simpleWatcher { refreshPreview() })
+        filenameField.addTextChangedListener(simpleWatcher {
+            if (filenameField.isFocused) filenameManual = true
+        })
+        refreshPreview()
+        val progress = ProgressBar(this).apply {
+            visibility = View.GONE
+            indeterminateTintList =
+                android.content.res.ColorStateList.valueOf(ACCENT)
+        }
+        card.addView(progress)
+        card.addView(primaryButton("🚀 Crear y Sincronizar en GitHub") {
+            val title = titleField.text.toString().trim()
+            if (title.isBlank()) {
+                toast("Por favor introduce un título")
+                return@primaryButton
+            }
+            progress.visibility = View.VISIBLE
+            createNote(
+                title,
+                NoteEditing.parseTags(tagsField.text.toString()),
+                NoteEditing.sanitizeFilename(filenameField.text.toString(), title),
+                today
+            ) { progress.visibility = View.GONE }
+        })
+        card.addView(secondaryButton("Cancelar") { showMain() })
+        layout.addView(card)
+        setScreen(layout)
+    }
+
+    private fun simpleWatcher(onChange: () -> Unit): TextWatcher =
+        object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = onChange()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        }
+
+    private fun createNote(
+        title: String, tags: List<String>, filename: String, today: String,
+        onDone: () -> Unit
+    ) {
+        val cfg = config ?: return
+        val tok = token ?: return
+        val id = UUID.randomUUID().toString()
+        val content = NoteEditing.newNoteTemplate(title, tags, id, today)
+        Thread {
+            val result = runCatching {
+                val api = GitHubApi(tok)
+                var name = filename
+                var lastError: Exception? = null
+                // Si el nombre ya existe, sufijo _2, _3… como en la PWA.
+                for (attempt in 0 until 6) {
+                    val path = cfg.pathInRepo(name)
+                    try {
+                        val newSha = api.putFile(
+                            cfg.owner, cfg.repo, path, cfg.branch, content,
+                            "Create note: $title", null
+                        )
+                        val sha = newSha
+                            ?: api.getFile(cfg.owner, cfg.repo, path, cfg.branch)?.sha
+                            ?: ""
+                        return@runCatching Triple(path, sha, name)
+                    } catch (e: GitHubException) {
+                        lastError = e
+                        if (!NoteEditing.isConflict(e.code)) throw e
+                        val base = filename.removeSuffix(".org")
+                        name = "${base}_${attempt + 2}.org"
+                    }
+                }
+                throw lastError ?: GitHubException(0, "No se pudo crear la nota.")
+            }
+            runOnUiThread {
+                if (!alive()) return@runOnUiThread
+                onDone()
+                result.fold(
+                    onSuccess = { (path, sha, name) ->
+                        val meta = OrgParser.parse(path, content)
+                        db.upsert(
+                            Note(
+                                path = path, sha = sha, title = meta.title,
+                                noteId = meta.noteId, tags = meta.tags,
+                                content = content,
+                                outgoingIds = meta.outgoingIds,
+                                outgoingFiles = meta.outgoingFiles
+                            )
+                        )
+                        toast("Nota creada exitosamente en GitHub ($name)")
+                        if (noteHistory.lastOrNull() != path) noteHistory.add(path)
+                        currentPath = path
+                        showEditor(path, meta.title, content, content, sha)
+                    },
+                    onFailure = { e ->
+                        CrashLog.record(this, "crear nota", e)
+                        toast("Error al crear nota: ${e.message}")
+                    }
+                )
+            }
+        }.start()
+    }
+
+    // ------------------------------------------------------------ borrar nota
+
+    /** Confirmación y borrado como el modal de note_view.html. */
+    private fun confirmDeleteNote(note: Note) {
+        styledDialog(
+            AlertDialog.Builder(this)
+                .setTitle("¿Eliminar nota?")
+                .setMessage(
+                    "Esta acción eliminará el archivo ${note.path} del " +
+                        "repositorio en GitHub mediante un commit.\n\n" +
+                        "Esta acción no se puede deshacer directamente desde la app."
+                )
+                .setPositiveButton("Eliminar Definitivamente") { _, _ ->
+                    deleteNote(note)
+                }
+                .setNegativeButton("Cancelar", null)
+        )
+    }
+
+    private fun deleteNote(note: Note) {
+        val cfg = config ?: return
+        val tok = token ?: return
+        Thread {
+            val result = runCatching {
+                val api = GitHubApi(tok)
+                // SHA fresco: si la nota cambió en GitHub, se borra la actual.
+                val remote = api.getFile(cfg.owner, cfg.repo, note.path, cfg.branch)
+                if (remote != null) {
+                    api.deleteFile(
+                        cfg.owner, cfg.repo, note.path, cfg.branch, remote.sha,
+                        "Delete note: ${note.title}"
+                    )
+                }
+            }
+            runOnUiThread {
+                if (!alive()) return@runOnUiThread
+                result.fold(
+                    onSuccess = {
+                        db.deletePath(note.path)
+                        clearDraft(note.path)
+                        noteHistory.removeAll { it == note.path }
+                        if (homeNotePath() == note.path) setHomeNote(null)
+                        if (currentPath == note.path) currentPath = null
+                        toast("Nota eliminada correctamente")
+                        showMain()
+                    },
+                    onFailure = { e ->
+                        CrashLog.record(this, "eliminar nota ${note.path}", e)
+                        toast("Error al eliminar: ${e.message}")
+                    }
+                )
+            }
+        }.start()
+    }
+
     // -------------------------------------------------------------- biometría
 
     private fun authenticate(
@@ -1606,16 +3070,17 @@ class MainActivity : Activity() {
     private fun titleText(text: String): TextView = TextView(this).apply {
         this.text = text
         setTextColor(TEXT)
-        textSize = 26f
+        textSize = 22f
         setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, dp(8), 0, dp(12))
+        setPadding(0, dp(4), 0, dp(10))
     }
 
     private fun bodyText(text: String): TextView = TextView(this).apply {
         this.text = text
         setTextColor(SECONDARY)
-        textSize = 15f
-        setPadding(0, dp(4), 0, dp(10))
+        textSize = 14f
+        setLineSpacing(0f, 1.45f)
+        setPadding(0, dp(3), 0, dp(8))
     }
 
     private fun errorText(text: String): TextView = TextView(this).apply {
@@ -1625,13 +3090,14 @@ class MainActivity : Activity() {
         setPadding(0, dp(4), 0, dp(10))
     }
 
+    /** Campo como .form-input de la PWA: fondo #0b1120, borde, radio 8. */
     private fun field(hint: String, value: String?, password: Boolean = false): EditText =
         EditText(this).apply {
             this.hint = hint
             setText(value ?: "")
             setTextColor(TEXT)
             setHintTextColor(MUTED)
-            textSize = 16f
+            textSize = 15f
             maxLines = 1
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
@@ -1639,44 +3105,195 @@ class MainActivity : Activity() {
                 else InputType.TYPE_TEXT_VARIATION_NORMAL
             if (password) transformationMethod = PasswordTransformationMethod.getInstance()
             background = GradientDrawable().apply {
-                cornerRadius = dp(999).toFloat()
-                setColor(SURFACE)
+                cornerRadius = dp(8).toFloat()
+                setColor(INPUT_BG)
                 setStroke(dp(1), BORDER)
             }
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(dp(14), dp(11), dp(14), dp(11))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(12)
             }
         }
 
+    /** Etiqueta .form-label de la PWA sobre un campo. */
+    private fun formLabel(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(SECONDARY)
+        textSize = 14f
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, dp(6), 0, dp(5))
+    }
+
+    /** Tarjeta .card de la PWA: superficie, borde, radio 12, padding amplio. */
+    private fun cardLayout(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedSurface()
+        setPadding(dp(20), dp(18), dp(20), dp(18))
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            bottomMargin = dp(16)
+        }
+    }
+
+    /** Cabecera de tarjeta .card-header con título .card-title. */
+    private fun cardHeader(title: String, subtitle: String? = null): LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        if (!subtitle.isNullOrBlank()) {
+            box.addView(TextView(this).apply {
+                text = subtitle
+                setTextColor(SECONDARY)
+                textSize = 13f
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
+        box.addView(View(this).apply {
+            setBackgroundColor(BORDER)
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp(1)).apply {
+                topMargin = dp(12)
+                bottomMargin = dp(14)
+            }
+        })
+        return box
+    }
+
+    /** Aviso .alert de la PWA (info/success/error). */
+    private fun alertText(text: String, kind: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 14f
+        setLineSpacing(0f, 1.4f)
+        val (fg, bg, stroke) = when (kind) {
+            "success" -> Triple(
+                Color.parseColor("#6ee7b7"),
+                Color.argb(31, 16, 185, 129), Color.argb(77, 16, 185, 129)
+            )
+            "error" -> Triple(
+                Color.parseColor("#fca5a5"),
+                Color.argb(31, 239, 68, 68), Color.argb(77, 239, 68, 68)
+            )
+            else -> Triple(
+                Color.parseColor("#7dd3fc"),
+                Color.argb(31, 56, 189, 248), Color.argb(77, 56, 189, 248)
+            )
+        }
+        setTextColor(fg)
+        background = GradientDrawable().apply {
+            cornerRadius = dp(8).toFloat()
+            setColor(bg)
+            setStroke(dp(1), stroke)
+        }
+        setPadding(dp(14), dp(11), dp(14), dp(11))
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            bottomMargin = dp(12)
+        }
+    }
+
+    /** .btn-primary: fondo acento, texto oscuro, radio 8. */
     private fun primaryButton(text: String, onClick: () -> Unit): Button =
         Button(this).apply {
             this.text = text
-            setTextColor(ACCENT)
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            background = pillDrawable(
-                Color.argb(38, 56, 189, 248), Color.argb(89, 56, 189, 248)
-            )
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
-                topMargin = dp(8)
-                bottomMargin = dp(8)
-            }
-            setOnClickListener { onClick() }
-        }
-
-    private fun secondaryButton(text: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            this.text = text
-            setTextColor(SECONDARY)
+            setTextColor(BG)
             textSize = 15f
-            background = pillDrawable(SURFACE, BORDER)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = false
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ACCENT)
+            }
+            setPadding(dp(16), dp(11), dp(16), dp(11))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
                 topMargin = dp(6)
                 bottomMargin = dp(6)
             }
             setOnClickListener { onClick() }
         }
+
+    /** .btn-secondary: fondo --bg-tertiary con borde. */
+    private fun secondaryButton(text: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            setTextColor(TEXT)
+            textSize = 15f
+            isAllCaps = false
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(TERTIARY)
+                setStroke(dp(1), BORDER)
+            }
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(5)
+                bottomMargin = dp(5)
+            }
+            setOnClickListener { onClick() }
+        }
+
+    /** .btn-danger: rojo translúcido. */
+    private fun dangerButton(text: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            setTextColor(Color.parseColor("#f87171"))
+            textSize = 15f
+            isAllCaps = false
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.argb(38, 239, 68, 68))
+                setStroke(dp(1), Color.argb(77, 239, 68, 68))
+            }
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(5)
+                bottomMargin = dp(5)
+            }
+            setOnClickListener { onClick() }
+        }
+
+    /** Botón pequeño en línea (.btn-sm) para tarjetas y barras. */
+    private fun smallButton(
+        text: String, primary: Boolean = false, danger: Boolean = false,
+        onClick: () -> Unit
+    ): Button = Button(this).apply {
+        this.text = text
+        textSize = 13f
+        isAllCaps = false
+        minWidth = 0
+        minHeight = 0
+        when {
+            primary -> {
+                setTextColor(BG)
+                setTypeface(typeface, Typeface.BOLD)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(ACCENT)
+                }
+            }
+            danger -> {
+                setTextColor(Color.parseColor("#f87171"))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.argb(38, 239, 68, 68))
+                    setStroke(dp(1), Color.argb(77, 239, 68, 68))
+                }
+            }
+            else -> {
+                setTextColor(TEXT)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(TERTIARY)
+                    setStroke(dp(1), BORDER)
+                }
+            }
+        }
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            leftMargin = dp(6)
+        }
+        setOnClickListener { onClick() }
+    }
 
     private fun tabButton(text: String, onClick: () -> Unit): Button =
         Button(this).apply {
@@ -1717,9 +3334,9 @@ class MainActivity : Activity() {
 
     private fun tabDrawable(selected: Boolean): GradientDrawable =
         GradientDrawable().apply {
-            cornerRadius = dp(999).toFloat()
+            cornerRadius = dp(8).toFloat()
             setColor(
-                if (selected) Color.argb(38, 56, 189, 248) else SURFACE
+                if (selected) TERTIARY else Color.TRANSPARENT
             )
             setStroke(
                 dp(1),
@@ -1731,19 +3348,27 @@ class MainActivity : Activity() {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         // Paleta de la PWA de notas (style.css / org.css).
-        private val BG = Color.parseColor("#0b1120")
+        private val BG = Color.parseColor("#0f172a") // --bg-primary
         private val SURFACE = Color.parseColor("#1e293b")
         private val BORDER = Color.parseColor("#334155")
         private val CODE_BG = Color.parseColor("#0b1120")
+        private val INPUT_BG = Color.parseColor("#0b1120")
+        private val DRAWER_BG = Color.parseColor("#111a28")
+        private val TERTIARY = Color.parseColor("#334155") // --bg-tertiary
+        private val BODY = Color.parseColor("#e2e8f0") // .org-content
+        private val SUCCESS = Color.parseColor("#10b981")
+        private val DANGER = Color.parseColor("#ef4444")
         private val ACCENT = Color.parseColor("#38bdf8")
         private val ROAM = Color.parseColor("#a855f7")
         private val ROAM_LIGHT = Color.parseColor("#c084fc")
         private val TEXT = Color.parseColor("#f8fafc")
-        private val SECONDARY = Color.parseColor("#cbd5e1")
-        private val MUTED = Color.parseColor("#94a3b8")
+        private val SECONDARY = Color.parseColor("#94a3b8") // --text-secondary
+        private val MUTED = Color.parseColor("#64748b") // --text-muted
+        private val SOFT = Color.parseColor("#cbd5e1")
         private val ERROR = Color.parseColor("#f87171")
         private val URL_REGEX = Regex("""https?://[^\s]+""")
         private const val PREFS_UI = "orgnotes_ui"
+        private const val PREFS_DRAFTS = "orgnotes_drafts"
         private const val KEY_TWO_COLUMNS = "two_columns"
         private const val KEY_CURRENT_PATH = "current_path"
         private const val KEY_SEARCH_QUERY = "search_query"

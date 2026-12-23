@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "0.2.1",
+  "versionCode": 5,
+  "versionName": "0.3.0",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "4eac6360a62723044ccf50eeed36a6ed8e613cb06dffcca094cd768707771b79",
-  "notes": "Dos columnas como la PWA (lista a la izquierda, nota a la derecha; forzable en Ajustes) y corrección de cierres al abrir notas: bloques #+begin_src en minúsculas, sintaxis [[ ]] de bash, notas grandes y registro del último error en Ajustes."
+  "sha256": "a6b3cc5a84a143fb4634d2128d13825f3a577bfecd801abd98bdd68fa22b0f21",
+  "notes": "Fase 2: edición completa de notas contra GitHub (editar, crear y borrar, con conflictos y borradores locales), nota de inicio configurable que se abre al desbloquear y misma apariencia que la PWA de notas (navbar, tarjetas, barra de etiquetas, cajón de detalles y barra de herramientas del editor)."
 }

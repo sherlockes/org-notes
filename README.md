@@ -12,9 +12,9 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 1 (v0.2.1): lectura, sincronización y captura**, con la identidad
-visual de la PWA de notas, formato en dos columnas y autoactualización
-desde este repositorio.
+**Fase 2 (v0.3.0): lectura, edición y captura**, con la misma apariencia
+que la PWA de notas, formato en dos columnas, nota de inicio configurable
+y autoactualización desde este repositorio.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,
@@ -41,15 +41,60 @@ desde este repositorio.
   verifica su SHA-256 y lo instala conservando datos y credenciales.
 - Si algo falla, Ajustes → «Último error» muestra el último cierre o
   error recuperado con botón para copiarlo y poder diagnosticarlo.
+- **Apariencia como la PWA de notas**: navbar 🧠 Notas con enlaces
+  📝 Notas / 🕸️ Grafo (próximamente) / ⚙️ Configuración y chip de
+  usuario que sincroniza, tarjetas de nota con ruta y etiquetas y pie
+  Ver/Editar, barra de etiquetas con conteos, barra de nota con ✏️ y
+  cajón de detalles ℹ️ (fecha, ID, etiquetas, eliminar), panel de
+  backlinks, y editor con la misma barra de herramientas (encabezados,
+  B/I/código, TOC, bloque de código, tarea, enlace web y enlace a nota).
+- **Nota de inicio**: en Ajustes → «Nota Inicial» se elige con buscador
+  cualquier nota sincronizada (o «Ninguna»); se guarda por repositorio y
+  se abre al desbloquear. También desde el cajón ℹ️ de una nota con
+  «🏠 Usar como nota de inicio». Si existe una nota `index`/`inicio`/
+  `home`, la app la sugiere sin imponerla. Si la nota de inicio
+  desaparece del repo, avisa una vez y vuelve a la lista.
+- **Edición completa contra GitHub** (ver abajo): editar, crear y borrar
+  notas con gestión de conflictos y borradores locales.
 
 ### Plan por fases
 
-1. **Fase 1 (actual):** conexión/creación de repo, sincronización, lista,
+1. **Fase 1:** conexión/creación de repo, sincronización, lista,
    búsqueda, lectura y captura al compartir.
-2. **Fase 2:** crear, editar y borrar notas desde la app, con gestión de
-   conflictos (SHA) y cola offline.
+2. **Fase 2 (actual):** crear, editar y borrar notas desde la app, con
+   gestión de conflictos (SHA) y borradores locales persistentes.
 3. **Fase 3:** grafo de enlaces, notas diarias (dailies) y adjuntos e
    imágenes del repositorio.
+
+### Edición de notas
+
+- **Editar:** botón ✏️ en la barra de la nota (o «Editar» en su tarjeta).
+  Editor Org monoespaciado con la barra de herramientas de la PWA
+  (🛠️): encabezados H1–H3, negrita, cursiva, código en línea, TOC,
+  bloque `#+begin_src`, tarea `- [ ]`, enlace web y enlace a otra nota
+  Org-Roam con buscador (`[[id:…][título]]`). Guardar con 💾 sube el
+  cambio a GitHub con el SHA actual (commit `Update note: <título>`) y
+  actualiza la caché e índice locales sin resincronizar todo.
+- **Conflictos:** si la nota cambió en GitHub desde que la abriste
+  (Emacs, PWA…), al guardar aparece un diálogo: sobrescribir con tu
+  versión, recargar la remota descartando la local (con confirmación) o
+  seguir editando. Nunca se pierde texto en silencio.
+- **Sin conexión:** si guardar falla, el texto queda como **borrador
+  local persistente** en el móvil (indicador «● sin guardar» y aviso al
+  salir del editor); al volver a editar la nota se ofrece recuperarlo y
+  se reintenta con 💾. El borrador conserva el SHA base, así que si el
+  remoto cambió entretanto saltará el diálogo de conflicto.
+- **Nueva nota:** botón «➕ Nueva» junto al buscador, como en la PWA:
+  título, etiquetas opcionales y nombre de fichero autogenerado
+  (`slug.org`, con sufijo `_2`, `_3`… si ya existe) con vista previa de
+  la plantilla Org-Roam (`:ID:` UUID, `#+title:`, `#+date:`,
+  `#+filetags:`). Se crea en GitHub en la carpeta configurada y se abre
+  en el editor.
+- **Borrar:** en el cajón ℹ️ de la nota, «🗑️ Eliminar» con confirmación;
+  borra el fichero en GitHub y limpia caché, historial y nota de inicio
+  si era esa.
+- Las notas enormes que la app lee recortadas no se pueden editar desde
+  la app (guardar perdería el resto); se explica al intentarlo.
 
 ## Uso
 
@@ -62,9 +107,10 @@ desde este repositorio.
    - **Crear repo nuevo:** nombre y token con permiso para crear
      repositorios; la app lo crea privado y lo inicializa como Org-Roam.
 3. Confirma con huella o PIN: el token queda cifrado en el dispositivo.
-4. La app sincroniza y ya puedes leer y buscar tus notas, también sin
-   conexión. Comparte enlaces a Org Notes para capturarlos en
-   `borrador.org`.
+4. La app sincroniza y ya puedes leer, buscar y **editar** tus notas.
+   Elige tu nota de inicio en Ajustes si quieres que una nota concreta
+   se abra al desbloquear. Comparte enlaces a Org Notes para
+   capturarlos en `borrador.org`.
 
 ### El token de GitHub, paso a paso (para novatos)
 

@@ -116,6 +116,8 @@ class NotesDb(context: Context) :
         }
     }
 
+    fun deletePath(path: String) = deletePaths(listOf(path))
+
     fun count(): Int = synchronized(lock) {
         readableDatabase.rawQuery("SELECT COUNT(*) FROM notes", null).use { cursor ->
             if (cursor.moveToFirst()) cursor.getInt(0) else 0

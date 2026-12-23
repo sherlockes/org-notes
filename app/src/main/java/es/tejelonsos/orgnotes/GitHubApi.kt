@@ -114,6 +114,10 @@ class GitHubApi(private val token: String) {
      * [sha] es el SHA actual si el fichero existe (null para crearlo);
      * si el fichero cambió desde que se leyó, GitHub responde 409/422.
      */
+    /**
+     * Devuelve el SHA nuevo del fichero tras el commit (o null si GitHub no
+     * lo incluye en la respuesta), para actualizar la caché sin resincronizar.
+     */
     fun putFile(
         owner: String,
         repo: String,
@@ -122,7 +126,7 @@ class GitHubApi(private val token: String) {
         content: String,
         message: String,
         sha: String?
-    ) {
+    ): String? {
         val body = JSONObject()
             .put("message", message)
             .put(
@@ -131,8 +135,32 @@ class GitHubApi(private val token: String) {
             )
             .put("branch", branch)
         if (sha != null) body.put("sha", sha)
-        request(
+        val response = request(
             "PUT",
+            "/repos/${enc(owner)}/${enc(repo)}/contents/${encPath(path)}",
+            body.toString()
+        )
+        return runCatching {
+            JSONObject(response).optJSONObject("content")?.optString("sha")
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    /** Borra un fichero vía Contents API. [sha] es su SHA actual en GitHub. */
+    fun deleteFile(
+        owner: String,
+        repo: String,
+        path: String,
+        branch: String,
+        sha: String,
+        message: String
+    ) {
+        val body = JSONObject()
+            .put("message", message)
+            .put("sha", sha)
+            .put("branch", branch)
+        request(
+            "DELETE",
             "/repos/${enc(owner)}/${enc(repo)}/contents/${encPath(path)}",
             body.toString()
         )
