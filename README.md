@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.4.9): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.5.0): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -35,7 +35,14 @@ colores; el mismo estilo se aplica a los iconos del cajón de
 herramientas del editor. En el lector los botones son editar e info ▾;
 en el editor, guardar y herramientas ▾, con un punto ámbar de cambios
 sin guardar en un hueco fijo para que la barra no salte al cambiar de
-vista.
+vista. Los **bloques de código** se renderizan como en la PWA: caja
+`#0b1120` con cabecera superficie (lenguaje en mayúsculas y botón
+«Copiar» que copia el código completo y confirma con «Copiado!») y
+cuerpo monoespaciado rosa con **scroll horizontal propio**, sin partir
+las líneas largas; `#+begin_example` lleva cabecera «EJEMPLO», las
+citas van como bloque diferenciado con borde acento, las tablas
+monoespaciadas con scroll horizontal y el código en línea `~…~`/`=…=`
+como píldora rosa.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,

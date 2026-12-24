@@ -1,7 +1,7 @@
 {
-  "versionCode": 17,
-  "versionName": "0.4.9",
+  "versionCode": 18,
+  "versionName": "0.5.0",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "e994b65c1002f05f85347b5df5c0b697a8c97559b4d853c8af4fdd8e8b94933f",
-  "notes": "Iconos de la barra en contorno fino y reconocibles: corregido el doble escalado del trazo que los macizaba como en negrita."
+  "sha256": "f6b2daa27fd360ac151a6abb354eb3b7042d280a3d40bafd6fbf88a5371f0839",
+  "notes": "Bloques de código como en la PWA: caja con cabecera de lenguaje y botón Copiar, cuerpo monoespaciado rosa con scroll horizontal sin partir líneas; ejemplo, citas, tablas y código en línea en píldora rosa."
 }

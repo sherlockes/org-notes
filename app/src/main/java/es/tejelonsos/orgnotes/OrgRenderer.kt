@@ -11,7 +11,7 @@ package es.tejelonsos.orgnotes
 enum class OrgStyle {
     PLAIN, HEADING1, HEADING2, HEADING3, HEADING4,
     BOLD, ITALIC, CODE_INLINE, UNDERLINE,
-    LINK_ROAM, LINK_WEB, LINK_WEB_EXT, BLOCK, QUOTE, TAG, TOC
+    LINK_ROAM, LINK_WEB, LINK_WEB_EXT, BLOCK, QUOTE, TABLE, TAG, TOC
 }
 
 data class TocEntry(val title: String, val level: Int, val anchorIndex: Int)
@@ -23,14 +23,18 @@ data class OrgSegment(
     val headingLevel: Int = 0,
     val tags: List<String> = emptyList(),
     val tocEntries: List<TocEntry> = emptyList(),
-    val anchorIndex: Int = -1
+    val anchorIndex: Int = -1,
+    /** Cabecera del bloque de código («BASH», «EJEMPLO»…), si lo es. */
+    val blockLabel: String? = null
 )
 
 object OrgRenderer {
     const val MAX_INLINE_LINE = 4000
 
+    // Grupos: 1=tipo de bloque, 2=lenguaje opcional (#+begin_src bash).
     private val BEGIN_BLOCK_REGEX =
-        Regex("""^#\+BEGIN_([A-Za-z]+)(?:\s|$)""", RegexOption.IGNORE_CASE)
+        Regex("""^#\+BEGIN_([A-Za-z]+)(?:\s+([A-Za-z0-9_+.#-]+))?""",
+            RegexOption.IGNORE_CASE)
     private val END_BLOCK_REGEX =
         Regex("""^#\+END_[A-Za-z]+\s*$""", RegexOption.IGNORE_CASE)
     private val HEADING_REGEX = Regex("""^(\*+)\s+(.*)$""")
@@ -132,14 +136,22 @@ object OrgRenderer {
                         i++
                     }
                     val text = block.joinToString("\n")
-                    if (text.isNotEmpty()) {
-                        out.add(
-                            OrgSegment(
-                                text + "\n",
-                                if (kind.equals("quote", true)) OrgStyle.QUOTE
-                                else OrgStyle.BLOCK
-                            )
-                        )
+                    if (kind.equals("quote", true)) {
+                        if (text.isNotBlank()) {
+                            out.add(OrgSegment(text, OrgStyle.QUOTE))
+                        }
+                    } else {
+                        // Cabecera como la PWA: lenguaje en mayúsculas
+                        // (src sin lenguaje = TEXT; example = EJEMPLO).
+                        val label = when {
+                            kind.equals("src", true) ->
+                                (begin.groupValues[2].ifBlank { "text" })
+                                    .uppercase()
+                            kind.equals("example", true) -> "EJEMPLO"
+                            else -> kind.uppercase()
+                        }
+                        out.add(OrgSegment(text, OrgStyle.BLOCK,
+                            blockLabel = label))
                     }
                 }
                 tocMaxLevel(trimmed) != null -> {
@@ -159,7 +171,7 @@ object OrgRenderer {
                     i--
                     val text = table.joinToString("\n")
                     if (text.isNotEmpty()) {
-                        out.add(OrgSegment(text + "\n", OrgStyle.BLOCK))
+                        out.add(OrgSegment(text, OrgStyle.TABLE))
                     }
                 }
                 else -> {
@@ -226,7 +238,9 @@ object OrgRenderer {
         }
         // Recorta saltos finales.
         while (out.isNotEmpty() && out.last().text.isBlank() &&
-            out.last().linkTarget == null
+            out.last().linkTarget == null &&
+            out.last().style != OrgStyle.BLOCK &&
+            out.last().style != OrgStyle.TABLE
         ) {
             val last = out.removeAt(out.lastIndex)
             val trimmedText = last.text.trimEnd()

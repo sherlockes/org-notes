@@ -2482,7 +2482,11 @@ class MainActivity : Activity() {
         val out = SpannableStringBuilder()
         for (segment in segments) {
             val start = out.length
-            out.append(segment.text)
+            if (segment.style == OrgStyle.CODE_INLINE) {
+                out.append("\u2009").append(segment.text).append("\u2009")
+            } else {
+                out.append(segment.text)
+            }
             val end = out.length
             if (start >= end) continue
             if (segment.headingLevel > 0) {
@@ -2517,15 +2521,23 @@ class MainActivity : Activity() {
                 OrgStyle.UNDERLINE ->
                     safeSpan(out, UnderlineSpan(), start, end)
                 OrgStyle.CODE_INLINE -> {
+                    // .org-content code: rosa mono sobre #0b1120; los
+                    // espacios finos imitan el padding de la píldora sin
+                    // impedir que un código largo parta de línea.
                     safeSpan(
                         out, ForegroundColorSpan(Color.parseColor("#f472b6")),
                         start, end
                     )
                     safeSpan(out, TypefaceSpan("monospace"), start, end)
                     safeSpan(out, BackgroundColorSpan(CODE_BG), start, end)
+                    safeSpan(out, RelativeSizeSpan(0.92f), start, end)
                 }
-                OrgStyle.BLOCK -> {
+                OrgStyle.BLOCK, OrgStyle.TABLE -> {
                     safeSpan(out, TypefaceSpan("monospace"), start, end)
+                    safeSpan(
+                        out, ForegroundColorSpan(Color.parseColor("#f472b6")),
+                        start, end
+                    )
                     safeSpan(out, BackgroundColorSpan(CODE_BG), start, end)
                     safeSpan(out, RelativeSizeSpan(0.9f), start, end)
                 }
@@ -2618,6 +2630,21 @@ class MainActivity : Activity() {
                     firstBlock = false
                     i++
                 }
+                seg.style == OrgStyle.BLOCK -> {
+                    container.addView(codeBlockBox(seg))
+                    firstBlock = false
+                    i++
+                }
+                seg.style == OrgStyle.QUOTE -> {
+                    container.addView(quoteBox(note, seg))
+                    firstBlock = false
+                    i++
+                }
+                seg.style == OrgStyle.TABLE -> {
+                    container.addView(tableBox(seg))
+                    firstBlock = false
+                    i++
+                }
                 seg.headingLevel > 0 -> {
                     val group = mutableListOf<OrgSegment>()
                     while (i < segments.size && segments[i].headingLevel > 0) {
@@ -2655,7 +2682,10 @@ class MainActivity : Activity() {
                     val group = mutableListOf<OrgSegment>()
                     while (i < segments.size &&
                         segments[i].headingLevel == 0 &&
-                        segments[i].style != OrgStyle.TOC
+                        segments[i].style != OrgStyle.TOC &&
+                        segments[i].style != OrgStyle.BLOCK &&
+                        segments[i].style != OrgStyle.QUOTE &&
+                        segments[i].style != OrgStyle.TABLE
                     ) {
                         group.add(segments[i])
                         i++
@@ -2745,6 +2775,146 @@ class MainActivity : Activity() {
         box.addView(inner)
         return box
     }
+
+    /**
+     * .code-block-wrapper de la PWA: caja #0b1120 con cabecera superficie
+     * (lenguaje en mayúsculas + botón Copiar) y cuerpo monoespaciado rosa
+     * con scroll horizontal propio, sin wrap.
+     */
+    private fun codeBlockBox(seg: OrgSegment): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(CODE_BG)
+                setStroke(dp(1), BORDER)
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(14)
+            }
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(SURFACE)
+            setPadding(dp(14), dp(5), dp(8), dp(5))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
+        header.addView(TextView(this).apply {
+            text = seg.blockLabel ?: "TEXT"
+            setTextColor(SECONDARY)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.05f
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        header.addView(TextView(this).apply {
+            text = "Copiar"
+            setTextColor(SECONDARY)
+            textSize = 12f
+            background = GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
+                setColor(TERTIARY)
+                setStroke(dp(1), BORDER)
+            }
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+            setOnClickListener {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
+                    as? ClipboardManager
+                clipboard?.setPrimaryClip(
+                    ClipData.newPlainText("Org Notes: código", seg.text)
+                )
+                text = "Copiado!"
+                postDelayed({ text = "Copiar" }, 2000)
+            }
+        })
+        box.addView(header)
+        box.addView(View(this).apply {
+            setBackgroundColor(BORDER)
+            layoutParams = LinearLayout.LayoutParams(MATCH, dp(1))
+        })
+        val code = TextView(this).apply {
+            text = seg.text
+            setTextColor(Color.parseColor("#f472b6"))
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(0f, 1.45f)
+            setHorizontallyScrolling(true)
+            setTextIsSelectable(true)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+        }
+        box.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            addView(code)
+        })
+        return box
+    }
+
+    /** blockquote de la PWA: borde izquierdo acento, fondo tenue, cursiva. */
+    private fun quoteBox(note: Note, seg: OrgSegment): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.argb(13, 56, 189, 248))
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(14)
+            }
+        }
+        box.addView(View(this).apply {
+            setBackgroundColor(ACCENT)
+            layoutParams = LinearLayout.LayoutParams(dp(4), MATCH)
+        })
+        val segs = seg.text.lines().flatMapIndexed { idx, line ->
+            val inlineSegs = OrgRenderer.inline(line)
+            if (idx == 0) inlineSegs
+            else listOf(OrgSegment("\n")) + inlineSegs
+        }
+        box.addView(TextView(this).apply {
+            text = renderOrg(note, segs)
+            setTextColor(SOFT)
+            textSize = 15f
+            setTypeface(typeface, Typeface.ITALIC)
+            setLineSpacing(0f, 1.55f)
+            movementMethod = LinkMovementMethod.getInstance()
+            highlightColor = Color.TRANSPARENT
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        })
+        return box
+    }
+
+    /** Tabla Org: monoespaciada con scroll horizontal si no cabe. */
+    private fun tableBox(seg: OrgSegment): HorizontalScrollView =
+        HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(CODE_BG)
+                setStroke(dp(1), BORDER)
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(14)
+            }
+            addView(TextView(this@MainActivity).apply {
+                text = seg.text
+                setTextColor(SOFT)
+                textSize = 13f
+                typeface = Typeface.MONOSPACE
+                setLineSpacing(0f, 1.45f)
+                setHorizontallyScrolling(true)
+                setTextIsSelectable(true)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+            })
+        }
 
     /** .tag-pill de la PWA bajo un encabezado: #etiqueta en píldora. */
     private fun tagPillsRow(tags: List<String>): LinearLayout =
@@ -3974,7 +4144,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.4.9"
+        private const val APP_VERSION = "0.5.0"
         private const val HEADER_HEIGHT_DP = 50
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
