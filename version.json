@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "0.5.2",
+  "versionCode": 21,
+  "versionName": "0.5.3",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "72bfbd7fce9c1c67d26a48cd684d21945ed69281d50818ae505e7f21eb98a15d",
-  "notes": "Hueco claro antes del panel de backlinks y respiro inferior al final de la nota."
+  "sha256": "d0af7cd49c8cc41c28d9bf3ff6c1e2ed037321c66aaa51497956425ffe6961f0",
+  "notes": "Los párrafos refluyen al ancho de pantalla (sin saltos raros a mitad de línea) y las rutas tipo sherlockes/brain ya no se leen como cursiva."
 }

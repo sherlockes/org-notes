@@ -31,6 +31,10 @@ data class OrgSegment(
 object OrgRenderer {
     const val MAX_INLINE_LINE = 4000
 
+    // Un párrafo refluido puede superar con creces una línea del .org;
+    // el límite de inline() es para textos patológicos, no por línea.
+    private const val MAX_INLINE_TEXT = 100_000
+
     // Grupos: 1=tipo de bloque, 2=lenguaje opcional (#+begin_src bash).
     private val BEGIN_BLOCK_REGEX =
         Regex("""^#\+BEGIN_([A-Za-z]+)(?:\s+([A-Za-z0-9_+.#-]+))?""",
@@ -45,8 +49,21 @@ object OrgRenderer {
     // **negrita** estilo Markdown antes que *negrita* Org: notas como
     // quizs_evo usan «- **Función:** …» y con solo la forma Org quedaba
     // un asterisco literal a cada lado del texto en negrita.
+    //
+    // Delimitadores al estilo Org: pegados a palabra (ni el de apertura
+    // tras letra/dígito ni el de cierre ante letra/dígito), contenido sin
+    // empezar ni terminar en espacio y con longitud acotada. Sin esto,
+    // «sherlockes/brain), carpeta ~org-files~» se leía como cursiva
+    // «/brain), carpeta ~/» con las ~ literales (v0.5.2), y lo mismo
+    // pasaba con rutas, fracciones, snake_case y ecuaciones.
     private val INLINE_REGEX = Regex(
-        """\[\[[^\]]+\](?:\[[^\]]*\])?\]|\*\*[^*\n]+\*\*|\*[^*\n]+\*|/[^/\n]+/|~[^~\n]+~|=[^=\n]+=|_[^_\n]+_"""
+        """\[\[[^\]]+\](?:\[[^\]]*\])?\]""" +
+            """|\*\*[^\s*](?:[^*\n]{0,498}[^\s*])?\*\*""" +
+            """|(?<![\w*])\*[^\s*](?:[^*\n]{0,498}[^\s*])?\*(?![\w*])""" +
+            """|(?<![\w/])/[^\s/~](?:[^/\n~]{0,198}[^\s/~])?/(?![\w/])""" +
+            """|(?<![\w~])~[^\s~](?:[^~\n]{0,998}[^\s~])?~(?![\w~])""" +
+            """|(?<![\w=])=[^\s=](?:[^=\n]{0,998}[^\s=])?=(?![\w=])""" +
+            """|(?<![\w_])_[^\s_](?:[^_\n]{0,498}[^\s_])?_(?![\w_])"""
     )
     private val LINK_ONLY_REGEX = Regex("""\[\[([^\]]+)\](?:\[([^\]]*)\])?\]""")
     // Etiquetas Org al final: «Título :tag1:tag2:» (como _strip_heading_tags).
@@ -112,6 +129,72 @@ object OrgRenderer {
             lower.contains(".org::")
     }
 
+    /** ¿Línea de texto corrido? (no encabezado, lista, bloque, tabla…). */
+    private fun isPlainLine(line: String): Boolean {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || line.length > MAX_INLINE_LINE) return false
+        if (trimmed.startsWith("#+") || trimmed.startsWith("|")) return false
+        if (trimmed.equals(":PROPERTIES:", true) ||
+            trimmed.equals(":LOGBOOK:", true) ||
+            trimmed.equals(":END:", true)
+        ) return false
+        if (BEGIN_BLOCK_REGEX.find(trimmed) != null) return false
+        if (HEADING_REGEX.find(line) != null) return false
+        if (LIST_REGEX.find(line) != null) return false
+        return true
+    }
+
+    /**
+     * Une las líneas duras de un párrafo con espacios, como Org al
+     * exportar: el salto simple no es salto de línea en pantalla
+     * (v0.5.2 cortaba «sin AndroidX) para / trabajar con…» a mitad de
+     * línea porque la nota está envuelta a ~70 columnas). El «\\» final
+     * de Org sí fuerza salto y se respeta.
+     */
+    private fun joinWrapped(parts: List<String>): String {
+        val sb = StringBuilder()
+        for ((idx, part) in parts.withIndex()) {
+            val t = part.trim()
+            if (idx == 0) {
+                sb.append(t.removeSuffix("\\\\"))
+            } else if (parts[idx - 1].trim().endsWith("\\\\")) {
+                sb.append("\n").append(t.removeSuffix("\\\\"))
+            } else {
+                sb.append(" ").append(t.removeSuffix("\\\\"))
+            }
+        }
+        return sb.toString()
+    }
+
+    /** Cita refluida por párrafos; listas y encabezados conservan línea. */
+    private fun reflowQuote(block: List<String>): String {
+        val outLines = mutableListOf<String>()
+        var current: MutableList<String>? = null
+        fun flush() {
+            current?.let { outLines.add(joinWrapped(it)) }
+            current = null
+        }
+        for (raw in block) {
+            val trimmed = raw.trim()
+            when {
+                trimmed.isEmpty() -> {
+                    flush()
+                    if (outLines.isNotEmpty() && outLines.last().isNotEmpty()) {
+                        outLines.add("")
+                    }
+                }
+                LIST_REGEX.find(raw) != null || HEADING_REGEX.find(raw) != null -> {
+                    flush()
+                    outLines.add(trimmed)
+                }
+                current == null -> current = mutableListOf(raw)
+                else -> current!!.add(raw)
+            }
+        }
+        flush()
+        return outLines.joinToString("\n").trim('\n')
+    }
+
     fun render(content: String): List<OrgSegment> {
         val out = mutableListOf<OrgSegment>()
         val lines = content.lines()
@@ -140,8 +223,9 @@ object OrgRenderer {
                     }
                     val text = block.joinToString("\n")
                     if (kind.equals("quote", true)) {
-                        if (text.isNotBlank()) {
-                            out.add(OrgSegment(text, OrgStyle.QUOTE))
+                        val reflowed = reflowQuote(block)
+                        if (reflowed.isNotBlank()) {
+                            out.add(OrgSegment(reflowed, OrgStyle.QUOTE))
                         }
                     } else {
                         // Cabecera como la PWA: lenguaje en mayúsculas
@@ -222,7 +306,22 @@ object OrgRenderer {
                                 else -> "• "
                             }
                             out.add(OrgSegment("  ".repeat(indent) + marker))
-                            val (itemText, itemTags) = splitTags(listItem.groupValues[3])
+                            // Continuación del ítem: líneas indentadas
+                            // siguientes se unen con espacio (reflujo);
+                            // un ítem nuevo, encabezado o blanco corta.
+                            val parts = mutableListOf(listItem.groupValues[3])
+                            while (i + 1 < lines.size) {
+                                val next = lines[i + 1]
+                                val nextTrimmed = next.trim()
+                                val indented = next.startsWith(" ") ||
+                                    next.startsWith("\t")
+                                if (!indented || !isPlainLine(next)) break
+                                if (nextTrimmed.isEmpty()) break
+                                parts.add(next)
+                                i++
+                            }
+                            val (itemText, itemTags) =
+                                splitTags(joinWrapped(parts))
                             out.addAll(inline(itemText))
                             for (tag in itemTags) {
                                 out.add(OrgSegment("  #$tag ", OrgStyle.TAG))
@@ -231,7 +330,24 @@ object OrgRenderer {
                         }
                         trimmed.isEmpty() -> out.add(OrgSegment("\n"))
                         else -> {
-                            out.addAll(inline(line))
+                            // Párrafo: las líneas duras seguidas se unen
+                            // con espacio antes de parsear en línea, así
+                            // enlaces y énfasis que cruzan el salto del
+                            // .org se reconocen y el texto refluye al
+                            // ancho de pantalla. La línea en blanco (y
+                            // cualquier bloque) sigue separando.
+                            if (isPlainLine(line)) {
+                                val parts = mutableListOf(line)
+                                while (i + 1 < lines.size &&
+                                    isPlainLine(lines[i + 1])
+                                ) {
+                                    parts.add(lines[i + 1])
+                                    i++
+                                }
+                                out.addAll(inline(joinWrapped(parts)))
+                            } else {
+                                out.addAll(inline(line))
+                            }
                             out.add(OrgSegment("\n"))
                         }
                     }
@@ -256,7 +372,7 @@ object OrgRenderer {
     }
 
     fun inline(text: String): List<OrgSegment> {
-        if (text.length > MAX_INLINE_LINE) return listOf(OrgSegment(text))
+        if (text.length > MAX_INLINE_TEXT) return listOf(OrgSegment(text))
         val out = mutableListOf<OrgSegment>()
         var index = 0
         for (match in INLINE_REGEX.findAll(text)) {
