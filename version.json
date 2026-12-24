@@ -1,7 +1,7 @@
 {
-  "versionCode": 22,
-  "versionName": "0.6.0",
+  "versionCode": 23,
+  "versionName": "0.6.1",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "0410998480219205786710153e3759791843f303ebb9ec82dbafda9a7baabaf9",
-  "notes": "Sin opción de columnas: el árbol va siempre a dos columnas y la lista a pantalla completa, con fichas compactas sin botones que abren el lector al tocarlas."
+  "sha256": "c635addaf56097135e98823409bb5df34c6d0d758fe4973301b37da2810fd314",
+  "notes": "Hueco visible entre las fichas de la lista, «Lista y búsqueda» del menú lleva siempre a todas las notas y «Nueva nota» sale del menú principal (sigue el botón ➕ Nueva en la lista)."
 }

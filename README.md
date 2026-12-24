@@ -60,6 +60,12 @@ o subrayado. En la v0.6.0 desaparece la opción «Dos columnas» de
 Ajustes (el árbol va siempre 50/50 y la lista a pantalla completa) y
 las fichas de la lista son compactas, sin botones Ver/Editar: tocarlas
 abre el lector.
+En la v0.6.1 el hueco entre fichas va como divisor
+transparente de la lista (el margen de cada ficha no lo honra
+`ListView` y no se veía), «Lista y búsqueda» del menú lleva siempre a
+la pantalla de todas las notas (no a la nota seleccionada) y «Nueva
+nota» sale del menú principal (crear sigue en el botón «➕ Nueva» junto
+al buscador).
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,

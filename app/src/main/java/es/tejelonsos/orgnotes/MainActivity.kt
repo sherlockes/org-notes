@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -266,8 +267,7 @@ class MainActivity : Activity() {
             links.addView(navLink("📝 Lista", active = screen == "main") {
                 if (token != null) confirmLeaveEditor {
                     leaveEditorCleanup()
-                    mainView = "list"
-                    showMain()
+                    showListFromMenu()
                 } else showLockScreen(autoPrompt = false)
             })
             links.addView(navLink("🕸️ Grafo", active = false) {
@@ -314,8 +314,9 @@ class MainActivity : Activity() {
         }
 
     private fun showAppMenu() {
+        // Sin «Nueva nota»: crear sigue en el botón «➕ Nueva» de la lista.
         val options = arrayOf(
-            "🌳 Árbol", "📝 Lista y búsqueda", "➕ Nueva nota", "⟳ Sincronizar",
+            "🌳 Árbol", "📝 Lista y búsqueda", "⟳ Sincronizar",
             "🕸️ Grafo (próximamente)", "⚙️ Configuración"
         )
         styledDialog(
@@ -330,19 +331,14 @@ class MainActivity : Activity() {
                             } else showLockScreen(autoPrompt = false)
                         1 -> if (token != null) confirmLeaveEditor {
                                 leaveEditorCleanup()
-                                mainView = "list"
-                                showMain()
+                                showListFromMenu()
                             } else showLockScreen(autoPrompt = false)
                         2 -> if (token != null) confirmLeaveEditor {
                                 leaveEditorCleanup()
-                                showNewNote()
-                            } else toast("Desbloquea primero con tu huella.")
-                        3 -> if (token != null) confirmLeaveEditor {
-                                leaveEditorCleanup()
                                 showMain(); syncNotes(auto = false)
                             } else toast("Desbloquea primero con tu huella.")
-                        4 -> toast("El grafo llegará en una fase posterior.")
-                        5 -> confirmLeaveEditor {
+                        3 -> toast("El grafo llegará en una fase posterior.")
+                        4 -> confirmLeaveEditor {
                                 leaveEditorCleanup()
                                 showSettings()
                             }
@@ -737,6 +733,20 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------- pantalla principal
+
+    /**
+     * «Lista y búsqueda» del menú: siempre la pantalla de todas las notas,
+     * nunca el lector de la nota que estuviera seleccionada (showListMain
+     * muestra el lector si currentPath sigue puesto). Se conservan la
+     * búsqueda y la posición de scroll de la lista.
+     */
+    private fun showListFromMenu() {
+        searchQuery = searchField?.text?.toString() ?: searchQuery
+        currentPath = null
+        noteHistory.clear()
+        mainView = "list"
+        showMain()
+    }
 
     /** Pantalla principal: árbol (por defecto, como la PWA) o lista/búsqueda. */
     private fun showMain() {
@@ -1240,7 +1250,11 @@ class MainActivity : Activity() {
         })
         notesAdapter = NotesAdapter()
         notesList = ListView(this).apply {
-            divider = null
+            // Hueco entre fichas como divider transparente de 6dp: el
+            // margen inferior de cada ficha no lo honra ListView (mide los
+            // ítems sin márgenes), así que los 6dp de la v0.6.0 no se veían.
+            divider = ColorDrawable(Color.TRANSPARENT)
+            dividerHeight = dp(6)
             adapter = notesAdapter
             layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
             setOnItemClickListener { _, _, position, _ ->
@@ -1409,9 +1423,6 @@ class MainActivity : Activity() {
                         if (selected) Color.argb(31, 56, 189, 248) else SURFACE
                     )
                     setStroke(dp(if (selected) 2 else 1), if (selected) ACCENT else BORDER)
-                }
-                layoutParams = ViewGroup.MarginLayoutParams(MATCH, WRAP).apply {
-                    bottomMargin = dp(6)
                 }
             }
             card.addView(TextView(this@MainActivity).apply {
@@ -4008,7 +4019,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.6.0"
+        private const val APP_VERSION = "0.6.1"
         private const val HEADER_HEIGHT_DP = 50
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
