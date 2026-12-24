@@ -1,7 +1,7 @@
 {
-  "versionCode": 18,
-  "versionName": "0.5.0",
+  "versionCode": 19,
+  "versionName": "0.5.1",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "f6b2daa27fd360ac151a6abb354eb3b7042d280a3d40bafd6fbf88a5371f0839",
-  "notes": "Bloques de código como en la PWA: caja con cabecera de lenguaje y botón Copiar, cuerpo monoespaciado rosa con scroll horizontal sin partir líneas; ejemplo, citas, tablas y código en línea en píldora rosa."
+  "sha256": "98a7c391f0b7c0a0a1afb46c59f1a2ee411065912e063b92eca1719919d96d8c",
+  "notes": "Salto de línea tras los encabezados: ya no se pegan los consecutivos sin línea en blanco; negrita **…** estilo Markdown sin asteriscos literales."
 }

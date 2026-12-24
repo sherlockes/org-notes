@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.5.0): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.5.1): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -42,7 +42,11 @@ cuerpo monoespaciado rosa con **scroll horizontal propio**, sin partir
 las líneas largas; `#+begin_example` lleva cabecera «EJEMPLO», las
 citas van como bloque diferenciado con borde acento, las tablas
 monoespaciadas con scroll horizontal y el código en línea `~…~`/`=…=`
-como píldora rosa.
+como píldora rosa. Cada encabezado se renderiza como bloque propio con
+separación inferior, también cuando el siguiente encabezado o bloque va
+sin línea en blanco en el `.org` (v0.5.1; antes los encabezados
+consecutivos se pegaban en la misma línea), y la negrita acepta tanto
+`*…*` Org como `**…**` estilo Markdown (p. ej. `- **Función:** …`).
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,

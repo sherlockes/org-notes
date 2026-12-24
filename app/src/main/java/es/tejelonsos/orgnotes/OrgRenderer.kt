@@ -42,8 +42,11 @@ object OrgRenderer {
     // Grupos: 1=indentación, 2=checkbox opcional, 3=contenido.
     private val LIST_REGEX =
         Regex("""^(\s*)(?:[-+*]|\d+[.)])\s+(\[[ xX]\])?\s*(.*)$""")
+    // **negrita** estilo Markdown antes que *negrita* Org: notas como
+    // quizs_evo usan «- **Función:** …» y con solo la forma Org quedaba
+    // un asterisco literal a cada lado del texto en negrita.
     private val INLINE_REGEX = Regex(
-        """\[\[[^\]]+\](?:\[[^\]]*\])?\]|\*[^*\n]+\*|/[^/\n]+/|~[^~\n]+~|=[^=\n]+=|_[^_\n]+_"""
+        """\[\[[^\]]+\](?:\[[^\]]*\])?\]|\*\*[^*\n]+\*\*|\*[^*\n]+\*|/[^/\n]+/|~[^~\n]+~|=[^=\n]+=|_[^_\n]+_"""
     )
     private val LINK_ONLY_REGEX = Regex("""\[\[([^\]]+)\](?:\[([^\]]*)\])?\]""")
     // Etiquetas Org al final: «Título :tag1:tag2:» (como _strip_heading_tags).

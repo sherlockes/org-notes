@@ -2646,8 +2646,15 @@ class MainActivity : Activity() {
                     i++
                 }
                 seg.headingLevel > 0 -> {
+                    // Un encabezado por vista: el primer segmento de cada
+                    // encabezado lleva anchorIndex >= 0 y los demás -1.
+                    // Agrupar todos los headingLevel > 0 seguidos pegaba
+                    // encabezados consecutivos sin línea en blanco en la
+                    // misma línea («(Firebase)1.1. Creación…», v0.5.0).
                     val group = mutableListOf<OrgSegment>()
-                    while (i < segments.size && segments[i].headingLevel > 0) {
+                    while (i < segments.size && segments[i].headingLevel > 0 &&
+                        (group.isEmpty() || segments[i].anchorIndex < 0)
+                    ) {
                         group.add(segments[i])
                         i++
                     }
@@ -2659,7 +2666,13 @@ class MainActivity : Activity() {
                     headingView.layoutParams =
                         LinearLayout.LayoutParams(MATCH, WRAP).apply {
                             topMargin = if (firstBlock) dp(2) else dp(20)
-                            bottomMargin = dp(4)
+                            // Separación tras el encabezado aunque el
+                            // siguiente bloque (texto, lista, código, TOC,
+                            // otro encabezado) no lleve línea en blanco;
+                            // los saltos del grupo siguiente se recortan,
+                            // así que no se duplica si la hay. En nivel 1
+                            // la línea separadora ya aporta su margen.
+                            bottomMargin = if (level == 1) dp(4) else dp(8)
                         }
                     if (seg.anchorIndex >= 0) anchors[seg.anchorIndex] = headingView
                     container.addView(headingView)
@@ -4144,7 +4157,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.5.0"
+        private const val APP_VERSION = "0.5.1"
         private const val HEADER_HEIGHT_DP = 50
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
