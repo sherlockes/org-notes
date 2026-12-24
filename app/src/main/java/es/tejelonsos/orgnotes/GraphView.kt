@@ -37,10 +37,11 @@ class GraphView(context: Context) : View(context) {
     private var selected: Int = -1
     private var selectedNeighbors: Set<Int> = emptySet()
 
-    // Transformación mundo -> pantalla: pantalla = mundo * scale + offset.
-    private var scale = 1f
-    private var offsetX = 0f
-    private var offsetY = 0f
+    // Transformación mundo -> pantalla (GraphCamera, probada en JVM).
+    private val camera = GraphCamera()
+    private val scale: Float get() = camera.scale
+    private val offsetX: Float get() = camera.offsetX
+    private val offsetY: Float get() = camera.offsetY
     private var fitted = false
     private var userMoved = false
 
@@ -122,14 +123,18 @@ class GraphView(context: Context) : View(context) {
         val worldW = max(80.0, maxX - minX)
         val worldH = max(80.0, maxY - minY)
         val margin = 56.0 * density
-        scale = min(
+        val fitScale = min(
             ((width - margin) / worldW).toFloat(),
             ((height - margin) / worldH).toFloat()
         ).coerceIn(0.05f, 3.0f)
-        offsetX = (width / 2.0 - (minX + maxX) / 2.0 * scale).toFloat()
-        offsetY = (height / 2.0 - (minY + maxY) / 2.0 * scale).toFloat()
+        camera.set(
+            fitScale,
+            (width / 2.0 - (minX + maxX) / 2.0 * fitScale).toFloat(),
+            (height / 2.0 - (minY + maxY) / 2.0 * fitScale).toFloat()
+        )
         fitted = true
-        userMoved = false
+        // No se toca userMoved: encuadrar a mano no debe reactivar el
+        // autoencuadre de la animación.
         invalidate()
     }
 
@@ -265,24 +270,29 @@ class GraphView(context: Context) : View(context) {
 
     // ------------------------------------------------------------ gestos
 
-    private var lastTouchX = 0f
-    private var lastTouchY = 0f
-    private var dragging = false
+    private val dragAnchor = DragAnchor()
 
     private val scaleDetector = ScaleGestureDetector(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                // El toque manda: desde aquí el autoencuadre de la
+                // animación ya no mueve la cámara.
+                userMoved = true
+                dragAnchor.release()
+                return true
+            }
+
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                val focusX = detector.focusX
-                val focusY = detector.focusY
-                val newScale = (scale * detector.scaleFactor).coerceIn(0.05f, 6f)
-                val ratio = newScale / scale
-                offsetX = focusX - (focusX - offsetX) * ratio
-                offsetY = focusY - (focusY - offsetY) * ratio
-                scale = newScale
+                camera.pinch(detector.focusX, detector.focusY, detector.scaleFactor)
                 userMoved = true
                 invalidate()
                 return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                // Al soltar no se toca la transformación: la vista queda
+                // exactamente donde terminó el zoom.
             }
         }
     )
@@ -311,29 +321,45 @@ class GraphView(context: Context) : View(context) {
         gestureDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                lastTouchX = event.x
-                lastTouchY = event.y
-                dragging = true
+                // Cualquier toque detiene el autoencuadre: la cámara ya
+                // solo la mueve el usuario.
+                userMoved = true
+                dragAnchor.anchor(event.getPointerId(0), event.x, event.y)
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                userMoved = true
+                dragAnchor.release()
+            }
             MotionEvent.ACTION_MOVE -> {
-                if (dragging && !scaleDetector.isInProgress &&
-                    event.pointerCount == 1
-                ) {
-                    val dx = event.x - lastTouchX
-                    val dy = event.y - lastTouchY
-                    if (hypot(dx, dy) > 2f) {
-                        offsetX += dx
-                        offsetY += dy
+                if (!scaleDetector.isInProgress && event.pointerCount == 1) {
+                    val delta = dragAnchor.delta(
+                        event.getPointerId(0), event.x, event.y
+                    )
+                    if (delta != null && (delta[0] != 0f || delta[1] != 0f)) {
+                        camera.pan(delta[0], delta[1])
                         userMoved = true
                         invalidate()
                     }
-                    lastTouchX = event.x
-                    lastTouchY = event.y
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // Transición 2 dedos -> 1: reanclar en el dedo que
+                // queda, en su posición actual, para que el siguiente
+                // movimiento no desplace la vista de golpe.
+                if (event.pointerCount == 2) {
+                    val remaining = if (event.actionIndex == 0) 1 else 0
+                    dragAnchor.anchor(
+                        event.getPointerId(remaining),
+                        event.getX(remaining),
+                        event.getY(remaining)
+                    )
+                } else {
+                    dragAnchor.release()
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                dragging = false
+                dragAnchor.release()
                 parent?.requestDisallowInterceptTouchEvent(false)
             }
         }

@@ -12,8 +12,9 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 3 en marcha (v0.7.0): grafo de notas y sincronización
-automática al abrir**, sobre la fase 2 (lectura, edición y captura),
+**Fase 3 en marcha (v0.7.1): grafo de notas y sincronización
+automática al abrir** (la v0.7.1 corrige el salto del zoom del grafo
+al soltar el pellizco), sobre la fase 2 (lectura, edición y captura),
 con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
