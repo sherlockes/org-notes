@@ -1,7 +1,7 @@
 {
-  "versionCode": 25,
-  "versionName": "0.7.1",
+  "versionCode": 26,
+  "versionName": "0.7.2",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "62cc7c2d63a973a29f67eba9d83bbff105f13c57a0831a67a8efb97d8ad2d63a",
-  "notes": "El zoom del grafo ya no salta al soltar el pellizco: la vista queda exactamente donde terminó el zoom."
+  "sha256": "f2eef509059387de14c8e8a7657dddcf28a8133d71cbbb5d25d574341c5f8fc6",
+  "notes": "En el grafo, el borde de los círculos y el tamaño de letra ahora son proporcionales al zoom: al alejar para ver todas las notas se ven finos y pequeños, y al acercar crecen con los nodos."
 }

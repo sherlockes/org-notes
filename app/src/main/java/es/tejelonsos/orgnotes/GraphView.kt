@@ -181,7 +181,8 @@ class GraphView(context: Context) : View(context) {
         max(4f * density, (GraphLayout.nodeRadius(node.degree) * scale).toFloat())
 
     private fun drawEdges(canvas: Canvas) {
-        edgePaint.strokeWidth = max(1f, 1.5f * density * min(1.5f, scale))
+        // Aristas y flechas proporcionales al zoom (GraphStyle).
+        edgePaint.strokeWidth = GraphStyle.edgeWidthPx(scale, density)
         edgeDimPaint.strokeWidth = edgePaint.strokeWidth
         edgeHighlightPaint.strokeWidth = edgePaint.strokeWidth * 1.8f
         for (edge in data.edges) {
@@ -208,7 +209,7 @@ class GraphView(context: Context) : View(context) {
             val r = nodeScreenRadius(data.nodes[edge.to]) + 2f * density
             val tipX = x2 - cos(angle) * r
             val tipY = y2 - sin(angle) * r
-            val head = 7f * density
+            val head = GraphStyle.arrowHeadPx(scale, density)
             for (spread in doubleArrayOf(2.65, -2.65)) {
                 canvas.drawLine(
                     tipX, tipY,
@@ -221,14 +222,16 @@ class GraphView(context: Context) : View(context) {
     }
 
     private fun drawNodes(canvas: Canvas) {
-        // Etiqueta de tamaño casi constante en pantalla; con mucho
+        // Borde y etiqueta proporcionales al zoom (GraphStyle): con el
+        // zoom muy alejado, borde fino y letra pequeña en proporción a
+        // los círculos; al acercar crecen con los nodos. Con mucho
         // zoom-out solo se rotulan los nodos con más conexiones (y el
         // seleccionado y sus vecinos), para no empastar.
-        val labelSize = (12f * scaledDensity).coerceIn(10f * scaledDensity, 15f * scaledDensity)
+        val labelSize = GraphStyle.labelTextPx(scale, scaledDensity)
         labelPaint.textSize = labelSize
         labelDimPaint.textSize = labelSize
         val showAllLabels = scale >= 0.55f || data.nodes.size <= 40
-        nodeStrokePaint.strokeWidth = max(1.2f, 2f * density * min(1.2f, scale + 0.3f))
+        nodeStrokePaint.strokeWidth = GraphStyle.nodeBorderPx(scale, density)
         nodeSelectedStrokePaint.strokeWidth = nodeStrokePaint.strokeWidth * 1.4f
 
         // Primero los no seleccionados; el seleccionado, encima.
@@ -263,7 +266,11 @@ class GraphView(context: Context) : View(context) {
                 } else {
                     node.title
                 }
-                canvas.drawText(title, x, y + r + labelSize + 2f * density, paint)
+                canvas.drawText(
+                    title, x,
+                    y + r + labelSize + GraphStyle.labelGapPx(scale, density),
+                    paint
+                )
             }
         }
     }
