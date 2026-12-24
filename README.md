@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.5.1): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.5.2): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -47,6 +47,9 @@ separación inferior, también cuando el siguiente encabezado o bloque va
 sin línea en blanco en el `.org` (v0.5.1; antes los encabezados
 consecutivos se pegaban en la misma línea), y la negrita acepta tanto
 `*…*` Org como `**…**` estilo Markdown (p. ej. `- **Función:** …`).
+El panel de backlinks lleva un hueco claro respecto al final de la
+nota y respiro inferior (v0.5.2; antes sus márgenes se perdían al
+añadirlo a la vista).
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,

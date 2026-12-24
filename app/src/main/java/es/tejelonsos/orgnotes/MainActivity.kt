@@ -2338,7 +2338,10 @@ class MainActivity : Activity() {
             background = roundedSurface()
             setPadding(dp(16), dp(14), dp(16), dp(14))
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
-                topMargin = dp(14)
+                // Hueco claro respecto al final de la nota y respiro
+                // inferior para no quedar pegado al borde al hacer scroll.
+                topMargin = dp(28)
+                bottomMargin = dp(24)
             }
         }
         panel.addView(TextView(this).apply {
@@ -2392,7 +2395,9 @@ class MainActivity : Activity() {
                 ))
             }
         }
-        body.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
+        // Sin pasar LayoutParams: hacerlo sustituía los del panel y se
+        // perdían sus márgenes (el hueco superior nunca se aplicaba).
+        body.addView(panel)
     }
 
     private fun goBack() {
@@ -4157,7 +4162,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.5.1"
+        private const val APP_VERSION = "0.5.2"
         private const val HEADER_HEIGHT_DP = 50
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

@@ -1,7 +1,7 @@
 {
-  "versionCode": 19,
-  "versionName": "0.5.1",
+  "versionCode": 20,
+  "versionName": "0.5.2",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "98a7c391f0b7c0a0a1afb46c59f1a2ee411065912e063b92eca1719919d96d8c",
-  "notes": "Salto de línea tras los encabezados: ya no se pegan los consecutivos sin línea en blanco; negrita **…** estilo Markdown sin asteriscos literales."
+  "sha256": "72bfbd7fce9c1c67d26a48cd684d21945ed69281d50818ae505e7f21eb98a15d",
+  "notes": "Hueco claro antes del panel de backlinks y respiro inferior al final de la nota."
 }
