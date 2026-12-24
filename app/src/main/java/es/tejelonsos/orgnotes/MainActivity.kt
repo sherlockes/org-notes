@@ -81,6 +81,9 @@ class MainActivity : Activity() {
     private var currentPath: String? = null
     private var screen: String = "setup"
     private var selectedTag: String? = null
+    // Posición de la lista para volver a ella tras abrir una nota.
+    private var listScrollIndex = 0
+    private var listScrollOffset = 0
     private var homeOpenedThisSession = false
     private var homeSyncChecked = false
     // Vista árbol (pantalla principal, como la PWA): cadena desde la raíz,
@@ -165,7 +168,7 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // La Activity no se recrea al girar (configChanges): se reconstruye
-        // la pantalla principal para pasar de una a dos columnas o al revés,
+        // la pantalla principal al nuevo ancho (el árbol sigue 50/50),
         // conservando búsqueda, nota abierta e historial.
         if ((screen == "main" || screen == "tree") && token != null) {
             searchQuery = searchField?.text?.toString() ?: searchQuery
@@ -415,7 +418,6 @@ class MainActivity : Activity() {
         setPadding(dp(8), dp(3), dp(8), dp(3))
         layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
             rightMargin = dp(6)
-            bottomMargin = dp(4)
         }
     }
 
@@ -736,78 +738,27 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------- pantalla principal
 
-    private fun twoColumnMode(): String =
-        getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
-            .getString(KEY_TWO_COLUMNS, MODE_AUTO) ?: MODE_AUTO
-
-    private fun setTwoColumnMode(mode: String) {
-        getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
-            .edit().putString(KEY_TWO_COLUMNS, mode).apply()
-    }
-
-    /** Dos columnas según el ajuste: automático desde ~600dp de ancho. */
-    private fun isTwoColumn(): Boolean = when (twoColumnMode()) {
-        MODE_ALWAYS -> true
-        MODE_NEVER -> false
-        else -> resources.configuration.screenWidthDp >= TWO_COLUMN_MIN_WIDTH_DP
-    }
-
     /** Pantalla principal: árbol (por defecto, como la PWA) o lista/búsqueda. */
     private fun showMain() {
         if (mainView == "tree") showTree() else showListMain()
     }
 
     /**
-     * Lista/búsqueda estilo PWA: en dos columnas, lista/buscador a la
-     * izquierda (~40%) y lector a la derecha; en una columna, lista a
-     * pantalla completa y lector al tocar una nota.
+     * Lista/búsqueda a pantalla completa; al tocar una ficha, el lector
+     * renderizado también a pantalla completa (atrás vuelve a la lista
+     * conservando búsqueda y posición). Sin modo dos columnas: las dos
+     * columnas 50/50 son solo de la vista árbol.
      */
     private fun showListMain() {
         screen = "main"
-        val twoColumn = isTwoColumn()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
             layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
         }
-        if (twoColumn) {
-            val body = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setBackgroundColor(BG)
-                layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
-            }
-            body.addView(
-                buildListPane(compact = true),
-                LinearLayout.LayoutParams(0, MATCH, 40f)
-            )
-            body.addView(View(this).apply {
-                setBackgroundColor(BORDER)
-                layoutParams = LinearLayout.LayoutParams(dp(1), MATCH)
-            })
-            val readerScroll = ScrollView(this).apply { setBackgroundColor(BG) }
-            readerContainer = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.TOP or Gravity.START
-                setBackgroundColor(BG)
-                setPadding(0, 0, 0, dp(20))
-                layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
-            }
-            readerScroll.addView(readerContainer)
-            body.addView(readerScroll, LinearLayout.LayoutParams(0, MATCH, 60f))
-            content.addView(body, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            framedScreen(appHeader(), content)
-            refreshList()
-            val path = currentPath
-            if (path != null && db.summaryByPath(path) != null) {
-                renderReaderInto(readerContainer!!, path)
-                scrollListTo(path)
-            } else {
-                currentPath = null
-                renderReaderPlaceholder(readerContainer!!)
-            }
-        } else if (currentPath != null && db.summaryByPath(currentPath!!) != null) {
-            // Una columna con nota abierta: lector a pantalla completa.
+        if (currentPath != null && db.summaryByPath(currentPath!!) != null) {
+            // Nota abierta: lector a pantalla completa.
             notesList = null
             notesAdapter = null
             searchField = null
@@ -833,11 +784,12 @@ class MainActivity : Activity() {
             currentPath = null
             readerContainer = null
             content.addView(
-                buildListPane(compact = false),
+                buildListPane(),
                 LinearLayout.LayoutParams(MATCH, 0, 1f)
             )
             framedScreen(appHeader(), content)
             refreshList()
+            restoreListScroll()
         }
     }
 
@@ -1230,12 +1182,12 @@ class MainActivity : Activity() {
         renderReaderInto(readerContainer!!, path)
     }
 
-    private fun buildListPane(compact: Boolean): LinearLayout {
+    private fun buildListPane(): LinearLayout {
         val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.START
             setBackgroundColor(BG)
-            setPadding(dp(if (compact) 10 else 16), dp(10), dp(if (compact) 10 else 16), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(8))
         }
         // .search-box de la PWA + botón de nota nueva.
         val searchRow = LinearLayout(this).apply {
@@ -1286,13 +1238,16 @@ class MainActivity : Activity() {
             }
             addView(tagsBarRow)
         })
-        notesAdapter = NotesAdapter(compact)
+        notesAdapter = NotesAdapter()
         notesList = ListView(this).apply {
             divider = null
             adapter = notesAdapter
             layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
             setOnItemClickListener { _, _, position, _ ->
-                displayedNotes.getOrNull(position)?.let { openNote(it.path) }
+                displayedNotes.getOrNull(position)?.let {
+                    saveListScroll()
+                    openNote(it.path)
+                }
             }
         }
         // Salvaguarda: nunca una lista en blanco sin explicación. Si no hay
@@ -1389,56 +1344,6 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-    private fun renderReaderPlaceholder(container: LinearLayout) {
-        container.removeAllViews()
-        container.setPadding(dp(16), 0, dp(16), dp(20))
-        container.addView(TextView(this).apply {
-            text = "🧠"
-            textSize = 44f
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(40), dp(12), dp(6))
-        })
-        container.addView(TextView(this).apply {
-            text = "Selecciona una nota de la izquierda para leerla aquí.\n" +
-                "Los enlaces entre notas se abren en esta columna.\n" +
-                "La vista 🌳 Árbol está en el menú."
-            setTextColor(MUTED)
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.5f)
-            setPadding(dp(12), dp(4), dp(12), dp(16))
-        })
-        // Sugerencia de nota de inicio sin imponerla.
-        if (!homeNoteConfigured()) {
-            val cfg = config
-            val suggested = cfg?.let {
-                NoteEditing.suggestHomeNote(
-                    runCatching { db.allSummaries().map { n -> n.path } }
-                        .getOrElse { emptyList() },
-                    it.folder
-                )
-            }
-            if (suggested != null) {
-                val title = db.summaryByPath(suggested)?.title ?: suggested
-                container.addView(alertText(
-                    "🏠 ¿Quieres que «$title» sea tu nota de inicio al abrir la app?",
-                    "info"
-                ))
-                container.addView(primaryButton("Usar «$title» como nota de inicio") {
-                    setHomeNote(suggested)
-                    mainView = "tree"
-                    treeChain.clear()
-                    treeSelectedOrphan = null
-                    showMain()
-                })
-                container.addView(secondaryButton("No, gracias") {
-                    setHomeNote(null)
-                    renderReaderPlaceholder(container)
-                })
-            }
-        }
-    }
-
     private fun refreshList() {
         val adapter = notesAdapter ?: return
         val found = runCatching { db.search(searchQuery) }
@@ -1473,44 +1378,49 @@ class MainActivity : Activity() {
         refreshTagsBar()
     }
 
-    private fun scrollListTo(path: String) {
-        val index = displayedNotes.indexOfFirst { it.path == path }
-        if (index >= 0) notesList?.post { notesList?.smoothScrollToPosition(index) }
+    private fun saveListScroll() {
+        val list = notesList ?: return
+        listScrollIndex = list.firstVisiblePosition
+        listScrollOffset = list.getChildAt(0)?.top ?: 0
     }
 
-    private inner class NotesAdapter(private val compact: Boolean) : BaseAdapter() {
+    private fun restoreListScroll() {
+        val list = notesList ?: return
+        if (listScrollIndex > 0 || listScrollOffset != 0) {
+            list.post { list.setSelectionFromTop(listScrollIndex, listScrollOffset) }
+        }
+    }
+
+    private inner class NotesAdapter : BaseAdapter() {
         override fun getCount(): Int = displayedNotes.size
         override fun getItem(position: Int): NoteSummary = displayedNotes[position]
         override fun getItemId(position: Int): Long = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val note = displayedNotes[position]
             val selected = note.path == currentPath
-            // .note-card: superficie, borde, radio 12; seleccionada en acento.
+            // Ficha compacta tocable entera (sin botones Ver/Editar: tocarla
+            // abre el lector renderizado), con un aire mínimo entre fichas.
             val card = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(
-                    dp(if (compact) 12 else 18), dp(if (compact) 10 else 16),
-                    dp(if (compact) 12 else 18), dp(if (compact) 10 else 14)
-                )
+                setPadding(dp(12), dp(8), dp(12), dp(8))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
+                    cornerRadius = dp(10).toFloat()
                     setColor(
                         if (selected) Color.argb(31, 56, 189, 248) else SURFACE
                     )
                     setStroke(dp(if (selected) 2 else 1), if (selected) ACCENT else BORDER)
                 }
                 layoutParams = ViewGroup.MarginLayoutParams(MATCH, WRAP).apply {
-                    bottomMargin = dp(10)
+                    bottomMargin = dp(6)
                 }
             }
             card.addView(TextView(this@MainActivity).apply {
                 text = (if (note.path == homeNotePath()) "🏠 " else "") + note.title
                 setTextColor(Color.WHITE)
-                textSize = if (compact) 15f else 18f
+                textSize = 16f
                 setTypeface(typeface, Typeface.BOLD)
-                maxLines = 2
+                maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(0, 0, 0, dp(4))
             })
             card.addView(TextView(this@MainActivity).apply {
                 text = "📄 ${note.path}"
@@ -1519,30 +1429,15 @@ class MainActivity : Activity() {
                 typeface = Typeface.MONOSPACE
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-                setPadding(0, 0, 0, dp(4))
+                setPadding(0, dp(2), 0, 0)
             })
             if (note.tags.isNotEmpty()) {
-                card.addView(tagsRow(note.tags.map { "#$it" }))
-            }
-            if (!compact) {
-                // .note-card-footer con Ver / Editar como en la PWA.
-                card.addView(View(this@MainActivity).apply {
-                    setBackgroundColor(Color.argb(18, 255, 255, 255))
-                    layoutParams = LinearLayout.LayoutParams(MATCH, dp(1)).apply {
-                        topMargin = dp(10)
-                        bottomMargin = dp(10)
-                    }
-                })
-                val footer = LinearLayout(this@MainActivity).apply {
+                card.addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL or Gravity.END
-                    layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-                }
-                footer.addView(smallButton("Ver") { openNote(note.path) })
-                footer.addView(smallButton("Editar", primary = true) {
-                    openEditor(note.path)
+                    setPadding(0, dp(5), 0, 0)
+                    note.tags.take(4).forEach { addView(chip("#$it")) }
+                    if (note.tags.size > 4) addView(chip("+${note.tags.size - 4}"))
                 })
-                card.addView(footer, LinearLayout.LayoutParams(MATCH, WRAP))
             }
             return card
         }
@@ -1822,16 +1717,6 @@ class MainActivity : Activity() {
         card.addView(secondaryButton("🏠 Elegir nota de inicio…") {
             showHomeNoteChooser()
         })
-        card.addView(formLabel("Dos columnas (lista y búsqueda)"))
-        card.addView(bodyText(
-            "Ahora: ${twoColumnModeLabel(twoColumnMode())}. Solo afecta a la " +
-                "lista: la vista árbol siempre va a dos columnas 50/50. En " +
-                "automático la lista usa dos columnas desde " +
-                "${TWO_COLUMN_MIN_WIDTH_DP}dp de ancho (horizontal)."
-        ))
-        card.addView(secondaryButton("▦ Dos columnas: ${twoColumnModeLabel(twoColumnMode())}") {
-            showTwoColumnChooser()
-        })
         card.addView(primaryButton("⟳ Sincronizar ahora") {
             showMain()
             syncNotes(auto = false)
@@ -1899,31 +1784,6 @@ class MainActivity : Activity() {
             if (token != null) showMain() else showLockScreen(autoPrompt = false)
         })
         setScreen(layout)
-    }
-
-    private fun twoColumnModeLabel(mode: String): String = when (mode) {
-        MODE_ALWAYS -> "Siempre"
-        MODE_NEVER -> "Nunca"
-        else -> "Automático"
-    }
-
-    private fun showTwoColumnChooser() {
-        val modes = arrayOf(MODE_AUTO, MODE_ALWAYS, MODE_NEVER)
-        val labels = arrayOf(
-            "Automático (dos columnas en horizontal)",
-            "Siempre (también en vertical)",
-            "Nunca (una columna)"
-        )
-        styledDialog(
-            AlertDialog.Builder(this)
-                .setTitle("Dos columnas")
-                .setSingleChoiceItems(labels, modes.indexOf(twoColumnMode())) { dialog, which ->
-                    setTwoColumnMode(modes[which])
-                    dialog.dismiss()
-                    if (token != null) showMain() else showSettings()
-                }
-                .setNegativeButton("Cancelar", null)
-        )
     }
 
     // ------------------------------------------------------ captura compartida
@@ -2061,9 +1921,9 @@ class MainActivity : Activity() {
     private val noteHistory = mutableListOf<String>()
 
     /**
-     * Abre una nota en el lector: dentro del lector si ya estamos ahí, en la
-     * columna derecha de la lista si hay dos, o a pantalla completa desde
-     * el árbol (atrás regresa al árbol en el mismo estado).
+     * Abre una nota en el lector renderizado a pantalla completa: dentro
+     * del lector si ya estamos ahí, o desde la lista/árbol (atrás regresa
+     * a la vista de origen en el mismo estado).
      */
     private fun openNote(path: String, pushHistory: Boolean = true) {
         if (db.summaryByPath(path) == null) {
@@ -2075,12 +1935,8 @@ class MainActivity : Activity() {
         when {
             screen == "reader" && readerContainer != null ->
                 renderReaderInto(readerContainer!!, path)
-            mainView == "list" && screen == "main" && isTwoColumn() &&
-                readerContainer != null -> {
+            mainView == "list" && screen == "main" && readerContainer != null ->
                 renderReaderInto(readerContainer!!, path)
-                notesAdapter?.notifyDataSetChanged()
-                scrollListTo(path)
-            }
             mainView == "list" -> showMain()
             else -> showReader(path)
         }
@@ -2253,14 +2109,12 @@ class MainActivity : Activity() {
             for (tag in note.tags.take(8)) {
                 row.addView(tagFilterChip("#$tag", selectedTag == tag) {
                     selectedTag = if (selectedTag == tag) null else tag
-                    if (mainView == "list" && isTwoColumn() && screen == "main") {
-                        refreshList()
-                    } else {
-                        mainView = "list"
-                        currentPath = null
-                        noteHistory.clear()
-                        showMain()
-                    }
+                    mainView = "list"
+                    currentPath = null
+                    noteHistory.clear()
+                    listScrollIndex = 0
+                    listScrollOffset = 0
+                    showMain()
                 })
             }
             details.addView(HorizontalScrollView(this).apply {
@@ -2411,18 +2265,10 @@ class MainActivity : Activity() {
                 currentPath = null
                 showMain()
             }
-            currentPath != null && mainView == "list" && !isTwoColumn() -> {
+            currentPath != null && mainView == "list" -> {
                 noteHistory.clear()
                 currentPath = null
                 showMain()
-            }
-            currentPath != null && mainView == "list" && isTwoColumn() -> {
-                noteHistory.clear()
-                currentPath = null
-                if (screen == "main" && readerContainer != null) {
-                    renderReaderPlaceholder(readerContainer!!)
-                    notesAdapter?.notifyDataSetChanged()
-                } else showMain()
             }
             else -> showMain()
         }
@@ -4162,7 +4008,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.5.3"
+        private const val APP_VERSION = "0.6.0"
         private const val HEADER_HEIGHT_DP = 50
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -4188,17 +4034,12 @@ class MainActivity : Activity() {
         private val URL_REGEX = Regex("""https?://[^\s]+""")
         private const val PREFS_UI = "orgnotes_ui"
         private const val PREFS_DRAFTS = "orgnotes_drafts"
-        private const val KEY_TWO_COLUMNS = "two_columns"
         private const val KEY_CURRENT_PATH = "current_path"
         private const val KEY_SEARCH_QUERY = "search_query"
         private const val KEY_HISTORY = "note_history"
         private const val KEY_TREE_CHAIN = "tree_chain"
         private const val KEY_TREE_ORPHAN = "tree_orphan"
         private const val KEY_MAIN_VIEW = "main_view"
-        private const val MODE_AUTO = "auto"
-        private const val MODE_ALWAYS = "always"
-        private const val MODE_NEVER = "never"
-        private const val TWO_COLUMN_MIN_WIDTH_DP = 600
         private const val MAX_SPANS = 6000
         private const val MAX_BACKLINKS_SHOWN = 100
         private const val MAX_NOTE_BYTES = 8L * 1024 * 1024

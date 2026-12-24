@@ -12,7 +12,7 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.5.3): lectura, edición y captura**, con la misma apariencia
+**Fase 2 (v0.6.0): lectura, edición y captura**, con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
@@ -56,7 +56,10 @@ enlaces/énfasis que cruzan el salto se reconocen—, la línea en blanco
 sigue separando párrafos y código/tablas conservan sus líneas. Los
 delimitadores de énfasis van pegados a palabra al estilo Org, para que
 rutas como `sherlockes/brain` o `snake_case` no se lean como cursiva
-o subrayado.
+o subrayado. En la v0.6.0 desaparece la opción «Dos columnas» de
+Ajustes (el árbol va siempre 50/50 y la lista a pantalla completa) y
+las fichas de la lista son compactas, sin botones Ver/Editar: tocarlas
+abre el lector.
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,
@@ -79,12 +82,13 @@ o subrayado.
   pulsación larga en tarjeta o enlace; atrás regresa al árbol en el
   mismo estado, con la cadena y la huérfana seleccionada intactas. El botón
   atrás recorta primero la cadena. Todo desde la caché local, offline.
-- **Lista y búsqueda** (menú ☰ → «📝 Lista y búsqueda»): buscador y
-  lista a la izquierda y la nota abierta a la derecha en dos columnas,
-  navegando por enlaces y backlinks; el botón atrás recorre el
-  historial. En automático se activa desde ~600dp de ancho (el móvil en
-  horizontal); en Ajustes → «Dos columnas» se puede forzar siempre
-  (también en vertical) o nunca. El árbol siempre va 50/50.
+- **Lista y búsqueda** (menú ☰ → «📝 Lista y búsqueda»): buscador,
+  barra de etiquetas y fichas **compactas** a pantalla completa, con un
+  aire mínimo entre ellas y sin botones: tocar una ficha abre la nota
+  en el lector renderizado a pantalla completa, y atrás vuelve a la
+  lista conservando búsqueda y posición (el botón atrás también recorre
+  el historial de notas enlazadas). No hay opción de columnas en
+  Ajustes: las dos columnas 50/50 son solo de la vista árbol, siempre.
 - Lector nativo de Org como la PWA: barra de nota fina bajo la navbar
   (icono de nota flat, «título (ruta)», lápiz azul e info ▾), encabezados de nivel 1 en
   azul con línea separadora, `#+TOC: headlines N` renderizado como caja

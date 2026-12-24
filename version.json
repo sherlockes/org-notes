@@ -1,7 +1,7 @@
 {
-  "versionCode": 21,
-  "versionName": "0.5.3",
+  "versionCode": 22,
+  "versionName": "0.6.0",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "d0af7cd49c8cc41c28d9bf3ff6c1e2ed037321c66aaa51497956425ffe6961f0",
-  "notes": "Los párrafos refluyen al ancho de pantalla (sin saltos raros a mitad de línea) y las rutas tipo sherlockes/brain ya no se leen como cursiva."
+  "sha256": "0410998480219205786710153e3759791843f303ebb9ec82dbafda9a7baabaf9",
+  "notes": "Sin opción de columnas: el árbol va siempre a dos columnas y la lista a pantalla completa, con fichas compactas sin botones que abren el lector al tocarlas."
 }
