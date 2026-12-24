@@ -71,6 +71,16 @@ class MainActivity : Activity() {
     private var promptShowing = false
     private var syncing = false
     private var updateChecked = false
+    // Sincronización automática de arranque: una vez por sesión de
+    // proceso, tras desbloquear (o tras la configuración inicial).
+    private var startupSyncDone = false
+    // Grafo: vista reutilizable (conserva selección/zoom al volver del
+    // lector) y firma de los datos para reconstruir solo si cambió.
+    private var graphView: GraphView? = null
+    private var graphSignature: Int? = null
+    private var graphInfoText: TextView? = null
+    // De dónde se abrió el lector: atrás vuelve ahí (árbol/lista/grafo).
+    private var readerOrigin: String = "tree"
 
     // Vistas de la pantalla principal (para refrescar tras sincronizar).
     private var notesList: ListView? = null
@@ -171,9 +181,11 @@ class MainActivity : Activity() {
         // La Activity no se recrea al girar (configChanges): se reconstruye
         // la pantalla principal al nuevo ancho (el árbol sigue 50/50),
         // conservando búsqueda, nota abierta e historial.
-        if ((screen == "main" || screen == "tree") && token != null) {
+        if ((screen == "main" || screen == "tree" || screen == "graph") &&
+            token != null
+        ) {
             searchQuery = searchField?.text?.toString() ?: searchQuery
-            showMain()
+            if (screen == "graph") showGraph() else showMain()
         }
     }
 
@@ -192,7 +204,7 @@ class MainActivity : Activity() {
      * Navbar compacta (50dp): fondo --bg-secondary con borde inferior,
      * marca 🧠 Org-Notes con la versión en pequeño a continuación,
      * enlaces en pantallas anchas y menú ☰ en estrechas. Sin chip de
-     * usuario: no cambia, y sincronizar está en el menú.
+     * usuario: no cambia; el repo se sincroniza solo al abrir la app.
      */
     private fun appHeader(showMenu: Boolean = true): LinearLayout {
         // Altura FIJA (HEADER_HEIGHT_DP): la cabecera se ancla arriba en un
@@ -270,8 +282,11 @@ class MainActivity : Activity() {
                     showListFromMenu()
                 } else showLockScreen(autoPrompt = false)
             })
-            links.addView(navLink("🕸️ Grafo", active = false) {
-                toast("El grafo llegará en una fase posterior.")
+            links.addView(navLink("🕸️ Grafo", active = screen == "graph") {
+                if (token != null) confirmLeaveEditor {
+                    leaveEditorCleanup()
+                    showGraph()
+                } else showLockScreen(autoPrompt = false)
             })
             links.addView(navLink("⚙️ Configuración", active = screen == "settings") {
                 confirmLeaveEditor {
@@ -314,10 +329,12 @@ class MainActivity : Activity() {
         }
 
     private fun showAppMenu() {
-        // Sin «Nueva nota»: crear sigue en el botón «➕ Nueva» de la lista.
+        // Sin «Nueva nota» (crear sigue en el botón «➕ Nueva» de la lista)
+        // ni «Sincronizar»: el repo se sincroniza solo al abrir la app
+        // (la manual queda en Ajustes).
         val options = arrayOf(
-            "🌳 Árbol", "📝 Lista y búsqueda", "⟳ Sincronizar",
-            "🕸️ Grafo (próximamente)", "⚙️ Configuración"
+            "🌳 Árbol", "📝 Lista y búsqueda",
+            "🕸️ Grafo", "⚙️ Configuración"
         )
         styledDialog(
             AlertDialog.Builder(this)
@@ -335,10 +352,9 @@ class MainActivity : Activity() {
                             } else showLockScreen(autoPrompt = false)
                         2 -> if (token != null) confirmLeaveEditor {
                                 leaveEditorCleanup()
-                                showMain(); syncNotes(auto = false)
-                            } else toast("Desbloquea primero con tu huella.")
-                        3 -> toast("El grafo llegará en una fase posterior.")
-                        4 -> confirmLeaveEditor {
+                                showGraph()
+                            } else showLockScreen(autoPrompt = false)
+                        3 -> confirmLeaveEditor {
                                 leaveEditorCleanup()
                                 showSettings()
                             }
@@ -473,7 +489,7 @@ class MainActivity : Activity() {
                     showMain()
                     openHomeNoteIfNeeded()
                     if (pendingShare != null) handlePendingShare()
-                    else syncNotes(auto = true)
+                    else syncNotes(auto = true, startup = true)
                     checkUpdateOnce()
                 }
             },
@@ -723,7 +739,7 @@ class MainActivity : Activity() {
                         showMain()
                         openHomeNoteIfNeeded()
                         if (pendingShare != null) handlePendingShare()
-                        else syncNotes(auto = false)
+                        else syncNotes(auto = true, startup = true)
                         checkUpdateOnce()
                     }
                     .onFailure { toast("No se pudo guardar: ${it.message}") }
@@ -864,7 +880,7 @@ class MainActivity : Activity() {
         }
         if (treeChain.isEmpty()) {
             leftContent.addView(alertText(
-                "Todavía no hay notas en el móvil.\nSincroniza para descargarlas de GitHub.",
+                "Todavía no hay notas en el móvil.\nSe descargan solas al abrir la app; si no llegan, reintenta.",
                 "info"
             ))
             leftContent.addView(primaryButton("⟳ Sincronizar ahora") {
@@ -1145,10 +1161,117 @@ class MainActivity : Activity() {
             return
         }
         mainView = "tree"
+        readerOrigin = "tree"
         noteHistory.clear()
         noteHistory.add(path)
         currentPath = path
         showReader(path)
+    }
+
+    /** Abre una nota desde el grafo; atrás regresa al grafo. */
+    private fun openNoteFromGraph(path: String) {
+        if (db.summaryByPath(path) == null) {
+            toast("Nota no encontrada en la caché: $path")
+            return
+        }
+        readerOrigin = "graph"
+        noteHistory.clear()
+        noteHistory.add(path)
+        currentPath = path
+        showReader(path)
+    }
+
+    /**
+     * Grafo de notas a pantalla completa (menú 🕸️ Grafo), como el de la
+     * PWA: nodos por nota (también huérfanas), aristas por enlaces
+     * [[id:]]/[[file:]], layout de fuerzas nativo (GraphLayout/GraphView).
+     * Tocar un nodo lo resalta con sus vecinos; tocarlo otra vez o doble
+     * toque abre la nota renderizada y atrás vuelve al grafo.
+     */
+    private fun showGraph() {
+        screen = "graph"
+        notesList = null
+        notesAdapter = null
+        searchField = null
+        readerContainer = null
+        emptyStateView = null
+        emptyStateText = null
+        emptyStateClearButton = null
+        val summaries = runCatching { db.allSummaries() }.getOrElse { e ->
+            CrashLog.record(this, "grafo: leer caché", e)
+            emptyList()
+        }
+        val infos = summaries.map {
+            TreeNoteInfo(it.path, it.title, it.noteId, it.outgoingIds, it.outgoingFiles)
+        }
+        val data = GraphLayout.build(infos)
+        var signature = data.nodes.fold(17) { acc, node ->
+            acc * 31 + node.path.hashCode() + node.title.hashCode() + node.degree
+        }
+        signature = data.edges.fold(signature) { acc, edge ->
+            acc * 31 + edge.from * 1009 + edge.to
+        }
+        val view = graphView ?: GraphView(this).also { graphView = it }
+        view.onSelect = { node -> updateGraphInfo(node) }
+        view.onOpen = { node -> openNoteFromGraph(node.path) }
+        if (graphSignature != signature) {
+            graphSignature = signature
+            view.setData(data, keepSelectionPath = view.selectedPath())
+        }
+        (view.parent as? ViewGroup)?.removeView(view)
+
+        val content = FrameLayout(this).apply {
+            setBackgroundColor(BG)
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+        }
+        content.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+        // Botón discreto para recentrar/encuadrar todo.
+        content.addView(smallButton("⛶ Encuadrar") {
+            view.fitToView()
+        }.apply {
+            layoutParams = FrameLayout.LayoutParams(WRAP, WRAP).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = dp(10)
+                rightMargin = dp(10)
+            }
+        })
+        // Barra inferior: nota seleccionada o ayuda breve.
+        graphInfoText = TextView(this).apply {
+            setTextColor(SECONDARY)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            maxLines = 2
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(217, 30, 41, 59))
+                setStroke(dp(1), BORDER)
+            }
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = FrameLayout.LayoutParams(WRAP, WRAP).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+                leftMargin = dp(16)
+                rightMargin = dp(16)
+            }
+        }
+        content.addView(graphInfoText)
+        framedScreen(appHeader(), content)
+        updateGraphInfo(
+            data.nodes.firstOrNull { it.path == view.selectedPath() }
+        )
+        if (data.nodes.isNotEmpty() && data.edges.isEmpty()) {
+            toast("Tus notas aún no se enlazan entre sí: se ven como nodos sueltos.")
+        }
+    }
+
+    private fun updateGraphInfo(node: GraphNode?) {
+        graphInfoText?.text = if (node == null) {
+            "Toca un nodo para resaltarlo · doble toque para abrir la nota"
+        } else {
+            "🧠 ${node.title} · ${node.degree} " +
+                (if (node.degree == 1) "enlace" else "enlaces") +
+                " · toca otra vez para abrirla"
+        }
     }
 
     private fun treeCardDrawable(active: Boolean, dashed: Boolean): GradientDrawable =
@@ -1385,7 +1508,7 @@ class MainActivity : Activity() {
                     "mostrarlas. Prueba a sincronizar."
             else ->
                 "Todavía no hay notas en el móvil.\n" +
-                    "Sincroniza para descargarlas de GitHub."
+                    "Se descargan solas al abrir la app; si no llegan, reintenta."
         }
         emptyStateClearButton?.visibility =
             if (cached > 0 && filtering) View.VISIBLE else View.GONE
@@ -1456,7 +1579,17 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------- sincronizar
 
-    private fun syncNotes(auto: Boolean) {
+    /**
+     * Sincronización incremental en segundo plano, sin bloquear la UI:
+     * la vista se ve al instante desde la caché y se refresca al terminar
+     * si hubo cambios. La de arranque ([startup]) corre una vez por
+     * sesión de proceso tras desbloquear; la manual queda en Ajustes.
+     * Nunca pisa el editor: si estás editando no arranca, y si entras
+     * mientras corre, tu texto no se toca (se avisa y el guardado
+     * detectará el conflicto por SHA si la nota cambió en remoto).
+     */
+    private fun syncNotes(auto: Boolean, startup: Boolean = false) {
+        if (startup && startupSyncDone) return
         if (screen == "editor") {
             if (!auto) toast("Guarda o sal del editor antes de sincronizar.")
             return
@@ -1464,6 +1597,7 @@ class MainActivity : Activity() {
         val cfg = config ?: return
         val tok = token ?: return
         if (syncing) return
+        if (startup) startupSyncDone = true
         syncing = true
         Thread {
             val result = runCatching {
@@ -1505,8 +1639,11 @@ class MainActivity : Activity() {
                 result.fold(
                     onSuccess = { counts ->
                         val (total, downloaded, deleted, skipped) = counts
+                        val changed = downloaded > 0 || deleted > 0
                         if (screen == "tree") {
                             showTree()
+                        } else if (screen == "graph") {
+                            if (changed) showGraph()
                         } else if (screen == "main" || screen == "reader") {
                             refreshList()
                             val path = currentPath
@@ -1521,7 +1658,9 @@ class MainActivity : Activity() {
                             toast(
                                 "Sincronizado: $total notas" +
                                     (if (downloaded > 0) " ($downloaded actualizadas)" else "") +
-                                    (if (skipped > 0) " · $skipped demasiado grandes, omitidas" else "")
+                                    (if (skipped > 0) " · $skipped demasiado grandes, omitidas" else "") +
+                                    (if (screen == "editor" && changed)
+                                        " · se verán al salir del editor" else "")
                             )
                         }
                     },
@@ -1922,6 +2061,7 @@ class MainActivity : Activity() {
             layout.addView(secondaryButton("Descartar") {
                 pendingShare = null
                 showMain()
+                syncNotes(auto = true, startup = true)
             })
         }
         setScreen(layout)
@@ -2274,7 +2414,7 @@ class MainActivity : Activity() {
             screen == "reader" -> {
                 noteHistory.clear()
                 currentPath = null
-                showMain()
+                if (readerOrigin == "graph") showGraph() else showMain()
             }
             currentPath != null && mainView == "list" -> {
                 noteHistory.clear()
@@ -2312,6 +2452,8 @@ class MainActivity : Activity() {
             (noteHistory.isNotEmpty() || currentPath != null)
         ) {
             goBack()
+        } else if (screen == "graph") {
+            showMain()
         } else if (screen == "settings" || screen == "share") {
             if (token != null) showMain() else super.onBackPressed()
         } else {
@@ -4019,7 +4161,7 @@ class MainActivity : Activity() {
         }
 
     companion object {
-        private const val APP_VERSION = "0.6.1"
+        private const val APP_VERSION = "0.7.0"
         private const val HEADER_HEIGHT_DP = 50
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

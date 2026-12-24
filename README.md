@@ -12,14 +12,17 @@ huella y estás dentro de tus notas.
 
 ## Estado
 
-**Fase 2 (v0.6.0): lectura, edición y captura**, con la misma apariencia
+**Fase 3 en marcha (v0.7.0): grafo de notas y sincronización
+automática al abrir**, sobre la fase 2 (lectura, edición y captura),
+con la misma apariencia
 que la PWA de notas y autoactualización desde este repositorio. La
 pantalla principal es la **vista árbol móvil de la PWA** (ver abajo), con
 la lista/búsqueda accesible desde el menú. La estructura de pantalla es
 de cabecera de altura fija anclada arriba (corrección de la pantalla sin
 notas de la v0.3.0/0.3.1). La cabecera es compacta (50dp): «🧠
 Org-Notes» con la versión en pequeño a continuación en la misma línea
-y sin chip de usuario (sincronizar está en el menú ☰); no hay línea de
+y sin chip de usuario (el repo se sincroniza solo al abrir la app,
+sin opción en el menú ☰); no hay línea de
 estado (repo y caché se ven en Ajustes) y el editor usa todo el ancho/alto sin cuadro
 exterior alrededor del texto. La barra de la nota es **la misma en la vista renderizada y en la de
 edición** (ancho entero bajo la navbar, misma altura y botones en las
@@ -66,12 +69,29 @@ transparente de la lista (el margen de cada ficha no lo honra
 la pantalla de todas las notas (no a la nota seleccionada) y «Nueva
 nota» sale del menú principal (crear sigue en el botón «➕ Nueva» junto
 al buscador).
+En la v0.7.0 «Sincronizar» sale del menú de navegación: el repositorio
+se sincroniza **solo cada vez que se abre la app** (tras desbloquear
+con huella, una vez por sesión, en segundo plano sin bloquear: la
+vista se ve al instante desde la caché y se refresca al terminar si
+hubo cambios, con aviso discreto solo si cambió algo o si falló; la
+manual queda en Ajustes). Y llega el **grafo de notas** (menú ☰ →
+«🕸️ Grafo»), nativo en Canvas sin librerías, como el de la PWA:
+nodos punto con borde azul y tamaño según conexiones, aristas índigo
+con flecha, layout de fuerzas (repulsión + muelles + gravedad, con
+semilla fija para que el dibujo sea estable entre aperturas) animado
+hasta estabilizar, huérfanas visibles, arrastrar para desplazar,
+pellizcar para zoom, tocar un nodo lo resalta con sus vecinos y
+tocarlo otra vez (o doble toque) abre la nota renderizada; botón
+«⛶ Encuadrar» para recentrar. La lógica del layout vive en
+`GraphLayout.kt` (código puro, probado en JVM).
 
 - Conectar a un repositorio Org-Roam existente de GitHub o **crear uno
   nuevo** desde la app (privado, inicializado con `index.org`,
   `borrador.org` y `.gitignore`).
-- Sincronización incremental: solo se descargan los `.org` cuyo SHA ha
-  cambiado; los borrados en remoto desaparecen de la caché local.
+- Sincronización incremental **automática al abrir la app** (tras el
+  desbloqueo, una vez por sesión, en segundo plano): solo se descargan
+  los `.org` cuyo SHA ha cambiado; los borrados en remoto desaparecen
+  de la caché local. Sin opción en el menú; manual en Ajustes.
 - Caché local SQLite: lista de notas, búsqueda por título/etiquetas/
   contenido y lectura **offline**.
 - **Vista árbol 50/50** como la móvil de la PWA, pantalla principal tras
@@ -95,6 +115,13 @@ al buscador).
   lista conservando búsqueda y posición (el botón atrás también recorre
   el historial de notas enlazadas). No hay opción de columnas en
   Ajustes: las dos columnas 50/50 son solo de la vista árbol, siempre.
+- **Grafo de notas** (menú ☰ → «🕸️ Grafo»): pantalla completa con
+  todas las notas de la caché como nodos (también las huérfanas) y
+  aristas por enlaces `[[id:…]]`/`[[file:…]]`, como el grafo vis.js de
+  la PWA pero dibujado en Canvas propio. Arrastrar desplaza, pellizcar
+  hace zoom, tocar un nodo lo resalta con sus vecinos (aristas
+  moradas) y muestra su título y nº de enlaces abajo; tocarlo otra vez
+  o doble toque abre la nota en el lector y atrás vuelve al grafo.
 - Lector nativo de Org como la PWA: barra de nota fina bajo la navbar
   (icono de nota flat, «título (ruta)», lápiz azul e info ▾), encabezados de nivel 1 en
   azul con línea separadora, `#+TOC: headlines N` renderizado como caja
@@ -119,7 +146,7 @@ al buscador).
   error recuperado con botón para copiarlo y poder diagnosticarlo.
 - **Apariencia como la PWA de notas**: navbar compacta 🧠 Org-Notes
   (con la versión al lado, sin chip de usuario) con enlaces
-  🌳 Árbol / 📝 Lista / 🕸️ Grafo (próximamente) / ⚙️ Configuración,
+  🌳 Árbol / 📝 Lista / 🕸️ Grafo / ⚙️ Configuración,
   tarjetas de nota con ruta y etiquetas y pie
   Ver/Editar, barra de etiquetas con conteos, barra de nota con ✏️ y
   cajón de detalles ℹ️ (fecha, ID, etiquetas, eliminar), panel de
@@ -142,7 +169,8 @@ al buscador).
    búsqueda, lectura y captura al compartir.
 2. **Fase 2 (actual):** crear, editar y borrar notas desde la app, con
    gestión de conflictos (SHA) y borradores locales persistentes.
-3. **Fase 3:** grafo de enlaces, notas diarias (dailies) y adjuntos e
+3. **Fase 3 (en marcha):** grafo de enlaces (v0.7.0, nativo en Canvas
+   con layout de fuerzas), notas diarias (dailies) y adjuntos e
    imágenes del repositorio.
 
 ### Edición de notas

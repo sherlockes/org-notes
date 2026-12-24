@@ -1,7 +1,7 @@
 {
-  "versionCode": 23,
-  "versionName": "0.6.1",
+  "versionCode": 24,
+  "versionName": "0.7.0",
   "apk": "https://raw.githubusercontent.com/sherlockes/org-notes/main/releases/org-notes.apk",
-  "sha256": "c635addaf56097135e98823409bb5df34c6d0d758fe4973301b37da2810fd314",
-  "notes": "Hueco visible entre las fichas de la lista, «Lista y búsqueda» del menú lleva siempre a todas las notas y «Nueva nota» sale del menú principal (sigue el botón ➕ Nueva en la lista)."
+  "sha256": "2e72fb52546ff12a40608e430c5b59e0736e91dda275322f0aa17ef0f4b42b68",
+  "notes": "El repo se sincroniza solo al abrir la app (fuera «Sincronizar» del menú; la manual sigue en Ajustes) y llega el grafo de notas: nodos y enlaces como en la PWA, con zoom, arrastre y toque para abrir cada nota."
 }
